@@ -15,22 +15,22 @@ Revision:
 # 1. Directory
 
 HiPAI_UPC
-	|- README.md                       // å½“å‰æ–‡ä»¶ï¼šåŸºæœ¬ä»‹ç»
-	|- doc                             // è®¾è®¡ã€éªŒè¯è¯´æ˜æ–‡æ¡£
-	|- app                             // ç”¨ä¾‹ä»£ç 
-	|	|- l1_xxx                      // åŸºæœ¬æŒ‡ä»¤æµ‹è¯•ç”¨ä¾‹
+	|- README.md                       // µ±Ç°ÎÄ¼ş£º»ù±¾½éÉÜ
+	|- doc                             // Éè¼Æ¡¢ÑéÖ¤ËµÃ÷ÎÄµµ
+	|- app                             // ÓÃÀı´úÂë
+	|	|- l1_xxx                      // »ù±¾Ö¸Áî²âÊÔÓÃÀı
 	|	|	|- l1_compute.c            // ref c
 	|	|	|- l1_compute.hex          // hex for upc
 	|	|	|- l1_compute_check.py     // bitmath and perf check script
 	|	|	`- check_report.md         // check report
-	|	|- aih11_rope                  // aiç›¸å…³ç”¨ä¾‹
-	|	|- cw30_fir_lowpass            // ä¸€èˆ¬å›¾ã€ä¿¡å·å¤„ç†ç›¸å…³ç”¨ä¾‹
-	|	|- coremark_M1                 // cpu coremarkç›¸å…³ç”¨ä¾‹ï¼Œåˆ†æ®µ
-	|- sw                              // è½¯ä»¶å·¥å…· - comming
-	|- hw                              // ç¡¬ä»¶æ–‡ä»¶
-	|	|- upc_rls_nw.vvp              // ç¡¬ä»¶ä»¿çœŸç¼–è¯‘åçš„å¯æ‰§è¡Œæ–‡ä»¶
-	|- run                             // è¿è¡Œè„šæœ¬
-	`- run_all.py                      // è¿è¡Œè„šæœ¬é¡¶å±‚
+	|	|- aih11_rope                  // aiÏà¹ØÓÃÀı
+	|	|- cw30_fir_lowpass            // Ò»°ãÍ¼¡¢ĞÅºÅ´¦ÀíÏà¹ØÓÃÀı
+	|	|- coremark_M1                 // cpu coremarkÏà¹ØÓÃÀı£¬·Ö¶Î
+	|- sw                              // Èí¼ş¹¤¾ß - comming
+	|- hw                              // Ó²¼şÎÄ¼ş
+	|	|- upc_rls_nw.vvp              // Ó²¼ş·ÂÕæ±àÒëºóµÄ¿ÉÖ´ĞĞÎÄ¼ş
+	|- run                             // ÔËĞĞ½Å±¾
+	`- run_all.py                      // ÔËĞĞ½Å±¾¶¥²ã
 
 # 2. How to Run
 
