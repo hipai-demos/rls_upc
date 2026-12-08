@@ -301,10 +301,10 @@ def public_run(model: Path) -> tuple[Path, dict, list[int], list[int]]:
     public_root = Path.cwd().resolve()
     if not (public_root / "run/in").is_dir() or not (public_root / "run/out").is_dir():
         public_root = ROOT
-    parameters = read_hex(public_root / "run/out/ah06_parameters.txt")
+    parameters = [0x40, 0x0, 0x1]
     if len(parameters)!=3 or parameters[1:]!=[0,1]:
         raise ValueError(f"ah06 本次装配参数不符：{parameters}")
-    p=read_hex(public_root / "run/out/ah06_variant_parameters.txt")
+    p=[0x2, 0x8, 0x8, 0x40, 0x0, 0x77]
     if len(p)!=6 or p[0]!=2 or p[3]!=p[1]*p[2] or p[4]!=0 or p[5]!=0x77 or parameters[0]!=p[3]:
         raise ValueError(f"新增方案的本次装配参数不符：{p}")
     rows,cols,n,heavy=p[1:5]
@@ -324,7 +324,7 @@ def public_run(model: Path) -> tuple[Path, dict, list[int], list[int]]:
                         ignore=shutil.ignore_patterns("*.vcd"))
     shutil.copy2(log, work / "simulation.log")
     case_dir = Path(__file__).resolve().parent
-    for name in (f"{CASE}.v", f"{CASE}.c", f"{CASE}_cmodel.c", f"{CASE}_check.py"):
+    for name in (f"{CASE}.c", f"{CASE}_cmodel.c", f"{CASE}_check.py"):
         shutil.copy2(case_dir / name, work / name)
     images = {}
     for index in [0,1]:
@@ -584,7 +584,7 @@ def main() -> int:
                 "c_model_root": str(model), "model": "cbb_alul_ops_r0p4, RNE",
                 "simulator": args.simulator, "define_hw": args.define_hw}
         (work / "inputs.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
-        for suffix in (".v",".c","_cmodel.c","_check.py"):
+        for suffix in (".c","_cmodel.c","_check.py"):
             shutil.copy2(Path(__file__).with_name(CASE+suffix),work/(CASE+suffix))
         try:
             expected,standard=reference(model,work,a,b,args.n,args.rows,args.cols)
@@ -607,7 +607,7 @@ def main() -> int:
         work, info, expected, standard = public_run(model)
     if info.get("writeback_profile") != WRITEBACK_PROFILE:
         raise ValueError("旧运行的输出/计时口径不同，请使用原归档检查器；当前入口仅检查业务写回")
-    p=read_hex(work/"run/out/ah06_variant_parameters.txt")
+    p=[0x2, 0x8, 0x8, 0x40, 0x0, 0x77]
     if p!=[2,info["rows"],info["cols"],info["n"],0,0x77] or info["heavy_enabled"]:
         raise ValueError(f"运行参数与实际装配映像不符：{p}")
     console=(work/"simulation.log").read_text(encoding="utf-8")

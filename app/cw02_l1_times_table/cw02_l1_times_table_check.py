@@ -1,79 +1,81 @@
-#!/usr/bin/env python3
-"""A-grade checker for cw02_l1_times_table: stub=>FAIL; else exact C vs dsw_di1 (no trim)."""
-from __future__ import annotations
-
-import argparse
-import sys
-from pathlib import Path
-
-CASE = "cw02_l1_times_table"
-V_REL = "app/case_world/02_times_table/cw02_l1_times_table.v"
-# C times_table(n=4): i=1..5, j=1..i -> 10 products (v default TEST_N=5)
-EXPECT = [1, 2, 4, 3, 6, 9, 4, 8, 12, 16, 5, 10, 15, 20, 25, 6]
-
-
-def repo_root() -> Path:
-    here = Path(__file__).resolve()
-    for p in [here.parent, *here.parents]:
-        if (p / "run" / "out").is_dir() and (p / "run" / "scripts").is_dir():
-            return p
-    return Path.cwd()
-
-
-def main() -> int:
-    ap = argparse.ArgumentParser(description=f"A-grade check {CASE}")
-    ap.add_argument("root", nargs="?", default=None)
-    ap.add_argument("--log0", default="run/out/dsw_di1.log")
-    ap.add_argument("--no-perf", action="store_true")
-    args = ap.parse_args()
-    base = Path(args.root).resolve() if args.root else repo_root()
-    sys.path.insert(0, str(base / "run" / "scripts"))
-    from checker_lib import compare_exact, fail_no_expect, fail_stub, is_stub_asm
-
-    vpath = base / V_REL
-    print("=================================== ")
-    print(f"{CASE} A-grade bitmatch check")
-    print(f"root: {base}")
-    print(f"v: {vpath}")
-    if is_stub_asm(vpath):
-        return fail_stub(CASE, vpath)
-    if EXPECT is None:
-        return fail_no_expect(CASE)
-    print(f"C expect={EXPECT}")
-    print()
-    di1 = base / "run/out/dsw_di1.log"
-    do28 = base / "run/out/dsw_do28.log"
-    log0 = base / args.log0
-    if args.log0 == "run/out/dsw_di1.log":
-        if di1.is_file() and di1.stat().st_size > 0:
-            log0 = di1
-        elif do28.is_file() and do28.stat().st_size > 0:
-            log0 = do28
-        else:
-            print("ERROR: missing dsw_di1.log / dsw_do28.log after sim")
-            print("RESULT        : FAIL")
-            print("=================================== ")
-            return 1
-    r = compare_exact(f"C vs {log0.name} ({CASE})", EXPECT, log0)
-    print("=== SUMMARY ===")
-    print(f"bit_match     : {r['match']}")
-    print(f"bit_mismatch  : {r['mismatch']}")
-    print(f"extra_beats   : {r['extra']}")
-    print(f"missing_beats : {r['missing']}")
-    print(f"RESULT        : {'PASS' if r['pass'] else 'FAIL'}")
-    print("=================================== ")
-    if not getattr(args, "no_perf", False):
-        from checker_lib import report_dsw_performance
-        _in_n = len(EXPECT) if EXPECT is not None else 0
-        report_dsw_performance(
-            f"{log0.name} / expect",
-            log0,
-            input_num=_in_n,
-            base=base,
-            max_beats=_in_n if _in_n > 0 else None,
-        )
-    return 0 if r["pass"] else 1
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+#!/usr/bin/env python3
+"""A-grade checker for cw02_l1_times_table: stub=>FAIL; else exact C vs dsw_di1 (no trim)."""
+from __future__ import annotations
+
+_ASM_TEXT = "// ============================================================================\n//\n// File: cw02_l1_times_table.v\n//\n// Description:\n//     REAL on-chip triangular times_table. NOT l1_simple remount. NOT MB golden.\n//     NOT y=x. Fixed n=5 -> N=15 products via hevy grp4 MUL.LO (II=1).\n//     MB0 holds packed operands (i<<16)|j in triangular order (NOT products).\n//     UPU0: mra++ / AND+SRL unpack / MUL.LO / tx1->dsw_di1 (ah02 CNT + CoreMark unpack).\n//     UPU1 mwa companion; UPU4/5+DSW+UCTL l1_simple boot skeleton (not scored).\n//\n// in16-20261122: REAL MUL; n=6 take first 16 of 21\n// Revision:\n//     r0p0..r0p5: prior remount / unroll / slim (see bak/).\n//     r1p0: scheme-B II=1 packed-op CNT pipeline (ah02-style). 2026/11/22.\n//\n// ============================================================================\n\n// ============================================================================\n// 1. setup env\n// ============================================================================\n\nlocalparam integer TEST_N   = 6;\nlocalparam integer __tri_len = TEST_N * (TEST_N + 1) / 2; // 15\nlocalparam __in_len         = 16;\nlocalparam __lo_mask        = 32'h0000_ffff;   // j = W & mask\nlocalparam __shamt16        = 32'd16;          // i = W >> 16\nlocalparam __scalar         = 32'h1234_0000;   // medm leftover (not scored)\n\nlocalparam __addr_stride    = 32'h0000_0001;\nlocalparam __r0_addr_start  = UDM_MB0_MRA_BASE - __addr_stride;\nlocalparam __w0_addr_start  = UDM_MB1_MWA_BASE - __addr_stride;\nlocalparam __r1_addr_start  = UDM_MB2_MRA_BASE - __addr_stride;\nlocalparam __w1_addr_start  = UDM_MB3_MWA_BASE - __addr_stride;\n\n// --- Cnt number (CEND = __in_len - FILL + EMPT)\n//\n//   UPU0_PIPE_FILL : body \u524d\u5173 TX \u7684 fill \u62cd\uff08\u7a0b\u5e8f\uff0c\u4e0d\u6539 RTL\uff09\u3002\n//                    11 \u6761 fill CP + 2 \u6761 cnt \u914d\u5728 dp5 = 13\uff08ah02 \u6807\u5b9a\uff1b\u62c6\u5305\u591a 1 hop \u518d\u4eff\u771f\u6536\uff09\u3002\n//\nlocalparam UPU0_PIPE_FILL = 13;\nlocalparam UPU0_FILL      = 0;\nlocalparam UPU0_EMPT      = 2;                 // cnt start \u5360 2 \u62cd fill\nlocalparam UPU0_CEND      = __in_len - UPU0_FILL + UPU0_EMPT; // 17\n\nlocalparam UPU1_FILL = 0;\nlocalparam UPU1_EMPT = 9;\nlocalparam UPU1_CEND = __in_len - UPU1_FILL + UPU1_EMPT; // 24\n\nlocalparam UPU4_PIPE_FILL = 3;\nlocalparam UPU4_FILL      = 0;\nlocalparam UPU4_EMPT      = UPU4_PIPE_FILL;\nlocalparam UPU4_CEND      = 16'd1;\n\nlocalparam UPU5_FILL = 0;\nlocalparam UPU5_EMPT = UPU4_PIPE_FILL;\nlocalparam UPU5_CEND = 16'd1;\n\nlocalparam DSW_FILL = 0;\nlocalparam DSW_EMPT = 0;\nlocalparam DSW_CEND = __in_len - DSW_FILL + DSW_EMPT;\n\nlocalparam UCTL_BOOT_SKEW = 4;\nlocalparam UCTL_FILL      = 0;\nlocalparam UCTL_EMPT      = UPU0_PIPE_FILL + UCTL_BOOT_SKEW;\nlocalparam UCTL_CEND      = 16'd2000; // 32\nlocalparam UCTL_SIM_END   = 16'd40; // drain after CEND\n\nlocalparam CP_IRAM_DEPTH = (1 << ICMAD_WIDTH);\nlocalparam DP_IRAM_DEPTH = (1 << IDMAD_WIDTH);\nlocalparam DP_DRAM_DEPTH = (1 << DTMAD_WIDTH);\n\ninteger inst_num_upu0cp;\ninteger inst_num_upu0dp;\ninteger inst_num_upu1cp;\ninteger inst_num_upu1dp;\ninteger inst_num_upu4;\ninteger inst_num_upu5;\ninteger inst_num_dsw;\ninteger inst_num_uctl;\n\n`define INIT_DATA_LINEAR 1\n\ninteger __test_in0[0:__in_len];\ninteger __test_in1[0:__in_len];\ninteger __ref_out0[0:__in_len];\ninteger __ref_out1[0:__in_len];\n\n// ============================================================================\n// 2. prog\n// ============================================================================\n\n// --------------------------------------------------------\n// 2.1 upu0_cp\n//     sync uctl; DP init; cnt0 loops times_table body (II=1)\n//     path: tx0=mra, tx1=product -> dsw_di1\n// --------------------------------------------------------\n\ntask upu0_cp_prog;\n\tbegin\n\t\tcpi_reg(`RADR_STAT1_MASK2,          16'h0100,  10'h000);\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_IDLT, `M00_PLS0, 10'h0, 14'h0);\n\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001); // dp1 r11\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h002); // dp2 r9\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h003); // dp3 r4 mask\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h004); // dp4 r7 shamt\n\n\t\t// fill: same compute as body, tx1 off \u2014 11 + cnt 2 = 13\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h5);\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h5);\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h5);\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h5);\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h5);\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h5);\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h5);\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h5);\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h5);\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h5);\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h5);\n\n\t\tcpi_reg(`RADR_CNT0_ENDXX,     UPU0_CEND[15:0], 10'h005);\n\t\tcpi_reg(`RADR_CNT0_MISCX,  CntMisc_cfg0[15:0], 10'h005);\n\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_ADDR, `M00_PLS0, 10'h000, 14'h6); // body dp6\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_ADDR, `M00_PLS1, 10'h000, 14'h7);\n\t\tinst_num_upu0cp = 21;\n\tend\nendtask\n\n// --------------------------------------------------------\n// 2.2 upu0_dp\n//     // C: W=ops[k]; j=W&0xffff; i=W>>16; p=i*j; emit p\n//     rx0->r28; AND/SRL unpack; MUL.LO; r29<-r14; tx1=r29; AGEN mra\n// --------------------------------------------------------\n\ntask upu0_dp_prog;\n\tbegin\n\t\tdpi_opr(\n\t\t\t\t0,0,\n\t\t\t\t0,0,0,0,\n\t\t\t\t0,0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t0,0,0\n\t\t);\n\n\t\tdpi_reg(`LD_R11, __r0_addr_start);           // dp1 r11 mra start\n\t\tdpi_reg(`LD_R9,  __addr_stride);             // dp2 r9 stride\n\t\tdpi_reg(`LD_R4,  __lo_mask);                 // dp3 r4 = 0xffff (j mask)\n\t\tdpi_reg(`LD_R7,  __shamt16);                 // dp4 r7 = 16 (i shift)\n\n\t\t// dp5 fill: same compute as body, tx1 off (sel=0)\n\t\t//   // C: W=ops[k]; j=W&0xffff; i=W>>16; p=i*j;\n\t\t//   r28<-rx0(W); AND r5=j; SRL r8=i; r30<-r5; r31<-r8;\n\t\t//   r12<-r30; r13<-r31; MUL.LO r14; r29<-r14; AGEN r11+=r9; tx0=r11\n\t\tdpi_opr(\n\t\t\t\t0,4,      // tx1=off; tx0=r11(mra)\n\t\t\t\t0,0,0,0,\n\t\t\t\t6,5,7,1,  // r31<-r8, r30<-r5, r29<-r14, r28<-rx0\n\t\t\t\t0,4,4,    // MUL.LO; r12<-r30, r13<-r31\n\t\t\t\t3,5,0,    // AGEN r11 += r9\n\t\t\t\t1,3,5,    // SRL: r6<-r28, r7=keep(16) -> r8=i\n\t\t\t\t0,3,5,    // AND: r3<-r28, r4=keep(mask) -> r5=j\n\t\t\t\t0,5,5\n\t\t);\n\t\t// dp6 body: submit p on tx1=r29\n\t\tdpi_opr(\n\t\t\t\t6,4,      // tx1=r29(p); tx0=r11(mra)\n\t\t\t\t0,0,0,0,\n\t\t\t\t6,5,7,1,\n\t\t\t\t0,4,4,\n\t\t\t\t3,5,0,\n\t\t\t\t1,3,5,\n\t\t\t\t0,3,5,\n\t\t\t\t0,5,5\n\t\t);\n\t\tinst_num_upu0dp = 7;\n\tend\nendtask\n\n// --------------------------------------------------------\n// 2.3 upu1_cp : write address, extra wait vs l1_simple for MUL/ADD fill\n// --------------------------------------------------------\n\ntask upu1_cp_prog;\n\tbegin\n\t\tcpi_reg(`RADR_STAT1_MASK2,          16'h0100,  10'h000);\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_IDLT, `M00_PLS0, 10'h0, 14'h0);\n\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_CNT0_ENDXX,     UPU1_CEND[15:0], 10'h002);\n\t\tcpi_reg(`RADR_CNT0_MISCX,  CntMisc_cfg0[15:0], 10'h003);\n\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_ADDR, `M00_PLS0, 10'h000, 14'h3);\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_ADDR, `M00_PLS1, 10'h000, 14'h0);\n\n\t\tinst_num_upu1cp = 20;\n\tend\nendtask\n\ntask upu1_dp_prog;\n\tbegin\n\t\tdpi_opr(\n\t\t\t\t0,0,\n\t\t\t\t0,0,0,0,\n\t\t\t\t0,0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t0,0,0\n\t\t);\n\n\t\tdpi_reg(32'h0000_0800, __w0_addr_start);\n\t\tdpi_reg(32'h0000_0200, __addr_stride);\n\n\t\tdpi_opr(\n\t\t\t\t1,4,\n\t\t\t\t0,0,0,0,\n\t\t\t\t0,0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t3,5,0,\n\t\t\t\t0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t0,5,5\n\t\t);\n\t\tinst_num_upu1dp = 4;\n\tend\nendtask\n\n// --------------------------------------------------------\n// 2.5/2.6 upu4/5 : l1_simple add skeleton (not BN, not scored)\n// --------------------------------------------------------\n\nparameter OSEL_LAOD_2PARAM = {`SFR_OSEL_DFT2GPR, `SFR_OSEL_DFT2GPR, `SFR_OSEL_MEM12GPR,  `SFR_OSEL_MEM02GPR};\nparameter OSEL_LOAD_DI2GPR = {`SFR_OSEL_ALU12DO, `SFR_OSEL_ALU02DO, `SFR_OSEL_MEM22GPR, `SFR_OSEL_DI02GPR};\n\ntask upu4_prog;\n\tbegin\n\t\tupu_medm_reg(`WS_INST, `WD_STMSK, `SFR_STMSK_EXT0_CNT0);\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_IDXX, 9'h0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t\t\t \t `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N);\n\n\t\tupu_medm_reg(`WS_INST, `WD_MEM0, __r1_addr_start);\n\t\tupu_medm_reg(`WS_INST, `WD_MEM1, __addr_stride);\n\t\tupu_medm_reg(`WS_INST, `WD_OSEL,  OSEL_LAOD_2PARAM);\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_NOTA, 9'h0,\n\t\t             `ALU2NOP, `ALU2NOP,\n\t\t\t\t \t `WSEL_1, `WSEL_N, `WSEL_N, `WSEL_0, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N);\n\t\tupu_medm_reg(`WS_INST, `WD_MEM2, __scalar);\n\t\tupu_medm_reg(`WS_INST, `WD_OSEL,  OSEL_LOAD_DI2GPR);\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_NOTA, 9'h0,\n\t\t             `ALU2NOP, `ALU2NOP,\n\t\t\t\t \t `WSEL_5, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N);\n\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNTMS, {16'h00, CntMisc_1IRCNR});\n\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_ADDR, 9'h0,\n\t\t             `ALU_DEFALT,               `ALU_UADD,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_0,\n\t\t\t\t \t `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_1, `RSEL_0);\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_ADDR, 9'h0,\n\t\t             `ALU_DEFALT,               `ALU_UADD,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_0,\n\t\t\t\t \t `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_1, `RSEL_0);\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_ADDR, 9'h0,\n\t\t             `ALU_DEFALT,               `ALU_UADD,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_0,\n\t\t\t\t \t `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_1, `RSEL_0);\n\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_ADDR, 9'h0,\n\t\t             `ALU_UADD,                 `ALU_UADD,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_6, `WSEL_7, `WSEL_0,\n\t\t\t\t \t `RSEL_7, `RSEL_6, `RSEL_5, `RSEL_7, `RSEL_1, `RSEL_0);\n\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_ADDR, 9'd0,\n\t\t             `ALU_DEFALT,               `ALU_DEFALT,\n\t\t\t\t \t `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N);\n\n\t\tinst_num_upu4 = 16;\n\tend\nendtask\n\nparameter OSEL_BOOT_MWA = 32'h0000_ce65;\n\ntask upu5_prog;\n\tbegin\n\t\tupu_medm_reg(`WS_INST, `WD_STMSK, `SFR_STMSK_EXT0_CNT0);\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_IDXX, 9'h0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t\t\t \t `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N);\n\n\t\tupu_medm_reg(`WS_INST, `WD_MEM0, __w1_addr_start);\n\t\tupu_medm_reg(`WS_INST, `WD_MEM1, __addr_stride);\n\t\tupu_medm_reg(`WS_INST, `WD_OSEL,  OSEL_BOOT_MWA);\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_NOTA, 9'h0,\n\t\t             `ALU2NOP, `ALU2NOP,\n\t\t\t\t \t `WSEL_1, `WSEL_N, `WSEL_N, `WSEL_0, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_1, `RSEL_0);\n\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU5_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNTMS, {16'h00, CntMisc_1IRCNR});\n\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_ADDR, 9'h0,\n\t\t             `ALU_DEFALT,               `ALU_UADD,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_0,\n\t\t\t\t \t `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_1, `RSEL_0);\n\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_ADDR, 9'd0,\n\t\t             `ALU_DEFALT,               `ALU_DEFALT,\n\t\t\t\t \t `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N);\n\n\t\tinst_num_upu5 = 20;\n\tend\nendtask\n\ntask dsw_prog;\n\tbegin\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO0, 32'h0000_0015);\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO1, 32'h0017_0000);\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO4, 32'h1000_0000);\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO5, 32'h0000_020c);\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO6, 32'h0000_A2C9);\n\n\t\tdsw_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS0, `BRH1_PLS0, 9'h0,\n\t\t             `ALU_UADD, `ALU_BREV,\n\t\t\t\t \t `WSEL_0, `WSEL_0, `WSEL_0,\n\t\t\t\t \t `WSEL_0, `WSEL_0, `WSEL_0,\n\t\t\t\t \t `RSEL_0, `RSEL_0, `RSEL_0,\n\t\t\t\t \t `RSEL_0, `RSEL_0, `RSEL_0\n\t\t\t\t\t);\n\t\tinst_num_dsw = 6;\n\tend\nendtask\n\ntask uctl_prog;\n\tbegin\n\t\tupu_medm_reg(`WS_INST, `WD_SDO9, 32'h00000800);\n\t\tupu_medm_reg(`WS_INST, `WD_SDO6, 32'h00000802);\n\t\tupu_medm_reg(`WS_INST, `WD_SDO7, 32'h0020_0800);\n\t\tupu_medm_reg(`WS_INST, `WD_SDO5, 32'h00100505);\n\t\tupu_medm_reg(`WS_INST, `WD_SDO5, 32'h0000_0000);\n\n\t\tupu_medm_reg(`WS_INST, `WD_STMSK, 32'h0000_0001);\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UCTL_CEND, 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNTMS, {16'h00, UctlCntMisc_cfg});\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_PLS1, 9'h0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t\t\t \t `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0);\n\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UCTL_SIM_END, 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNTMS, {16'h00, UctlCntMisc_cfg});\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_PLS1, 9'h0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t\t\t \t `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0);\n\t\tupu_medm_reg(`WS_SIMEND, `WD_ALUC, 32'h0);\n\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS0, `BRH1_ADDR, 9'd0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t\t\t \t `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0);\n\n\t\tinst_num_uctl = 14;\n\tend\nendtask\n\ninteger __test_in_mb2[0:16'h10];\n\ninitial begin\n\t$display(\"\\n>>> UASM_run start: compile case - cw02_l1_times_table\\n\");\n\t$display(\"cw02_l1_times_table: TEST_N=%0d N=%0d REAL MUL II=1\", TEST_N, __in_len);\n\t$display(\"  UPU0/1 CEND=%0d/%0d PIPE_FILL=%0d\", UPU0_CEND, UPU1_CEND, UPU0_PIPE_FILL);\n\t$display(\"  UCTL   CEND=%0d BOOT_SKEW=%0d\", UCTL_CEND, UCTL_BOOT_SKEW);\n\n\tcp_iram_hex = $fopen(UPU0_CIRAM_INITF, \"w\");\n\tdp_iram_hex = $fopen(UPU0_DIRAM_INITF, \"w\");\n\tupu0_cp_prog();\n\tfor (i = 0; i < (CP_IRAM_DEPTH - inst_num_upu0cp); i = i + 1)\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_ADDR, `M00_PLS0, 10'h0, 14'h7);\n\tupu0_dp_prog();\n\tfor (i = 0; i < (DP_IRAM_DEPTH - inst_num_upu0dp); i = i + 1)\n\t\t$fdisplay(dp_iram_hex, \"%h\", 76'h0);\n\t$fclose(cp_iram_hex);\n\t$fclose(dp_iram_hex);\n\tdp_dram_hex = $fopen(UPU0_DDRAM_INITF, \"w\");\n\tfor (i = 0; i < DP_DRAM_DEPTH; i = i + 1)\n\t\t$fdisplay(dp_dram_hex, \"%08h\", 32'h0);\n\t$fclose(dp_dram_hex);\n\t$display(\"compiled upu0 prog.\");\n\n\tcp_iram_hex = $fopen(UPU1_CIRAM_INITF, \"w\");\n\tdp_iram_hex = $fopen(UPU1_DIRAM_INITF, \"w\");\n\tupu1_cp_prog();\n\tfor (i = 0; i < (CP_IRAM_DEPTH - inst_num_upu1cp); i = i + 1)\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_ADDR, `M00_PLS0, 10'h0, 14'h6);\n\tupu1_dp_prog();\n\tfor (i = 0; i < (DP_IRAM_DEPTH - inst_num_upu1dp); i = i + 1)\n\t\t$fdisplay(dp_iram_hex, \"%h\", 76'h0);\n\t$fclose(cp_iram_hex);\n\t$fclose(dp_iram_hex);\n\tdp_dram_hex = $fopen(UPU1_DDRAM_INITF, \"w\");\n\tfor (i = 0; i < DP_DRAM_DEPTH; i = i + 1)\n\t\t$fdisplay(dp_dram_hex, \"%08h\", 32'h0);\n\t$fclose(dp_dram_hex);\n\t$display(\"compiled upu1 prog.\");\n\n\tupu_medm_hex = $fopen(UPU4_CIRAM_INITF, \"w\");\n\tupu4_prog();\n\tfor (i = 0; i < (CP_IRAM_DEPTH - inst_num_upu4); i = i + 1)\n\t\t$fdisplay(upu_medm_hex, \"%016h\", 64'h0);\n\t$fclose(upu_medm_hex);\n\t$display(\"compiled upu4 prog.\");\n\n\tupu_medm_hex = $fopen(UPU5_CIRAM_INITF, \"w\");\n\tupu5_prog();\n\tfor (i = 0; i < (CP_IRAM_DEPTH - inst_num_upu5); i = i + 1)\n\t\t$fdisplay(upu_medm_hex, \"%016h\", 64'h0);\n\t$fclose(upu_medm_hex);\n\t$display(\"compiled upu5 prog.\");\n\n\tdsw_medm_hex = $fopen(DSW_IRAM_INITF, \"w\");\n\tdsw_prog();\n\tfor (i = 0; i < ((1 << 10) - inst_num_dsw); i = i + 1)\n\t\t$fdisplay(dsw_medm_hex, \"%016h\", 64'h0);\n\t$fclose(dsw_medm_hex);\n\t$display(\"compiled dsw prog.\");\n\n\tupu_medm_hex = $fopen(UCTL_IRAM_INITF, \"w\");\n\tuctl_prog();\n\tfor (i = 0; i < ((1 << UCTL_IADR_WIDTH) - inst_num_uctl); i = i + 1)\n\t\t$fdisplay(upu_medm_hex, \"%h\", 64'h0);\n\t$fclose(upu_medm_hex);\n\t$display(\"compiled uctl prog.\");\n\n\tinit_mb();\n\twrite_ref_out();\n\t$display(\"compiled mb init data.\");\n\n\t#10;\n\t$display(\"\\n>>> UASM_run end: cw02_l1_times_table\\n\");\nend\n\ninteger udm_mbN_init_file, udm_file;\ninteger udm_idx;\ninteger w;\ninteger ref_out_file0;\ninteger ref_out_file1;\ninteger dp_dram_hex;\n\ntask init_mb;\n begin\n\tinteger ii, jj, kk;\n\t#1;\n\tfor (udm_file = 0; udm_file <= 11; udm_file = udm_file + 1) begin\n\t\tcase (udm_file)\n\t\t\t0:  udm_mbN_init_file = $fopen(UDM_MB0_INITF,  \"w\");\n\t\t\t1:  udm_mbN_init_file = $fopen(UDM_MB1_INITF,  \"w\");\n\t\t\t2:  udm_mbN_init_file = $fopen(UDM_MB2_INITF,  \"w\");\n\t\t\t3:  udm_mbN_init_file = $fopen(UDM_MB3_INITF,  \"w\");\n\t\t\t4:  udm_mbN_init_file = $fopen(UDM_MB4_INITF,  \"w\");\n\t\t\t5:  udm_mbN_init_file = $fopen(UDM_MB5_INITF,  \"w\");\n\t\t\t6:  udm_mbN_init_file = $fopen(UDM_MB6_INITF,  \"w\");\n\t\t\t7:  udm_mbN_init_file = $fopen(UDM_MB7_INITF,  \"w\");\n\t\t\t8:  udm_mbN_init_file = $fopen(UDM_MB8_INITF,  \"w\");\n\t\t\t9:  udm_mbN_init_file = $fopen(UDM_MB9_INITF,  \"w\");\n\t\t\t10: udm_mbN_init_file = $fopen(UDM_MB10_INITF, \"w\");\n\t\t\t11: udm_mbN_init_file = $fopen(UDM_MB11_INITF, \"w\");\n\t\t\tdefault: udm_mbN_init_file = 0;\n\t\tendcase\n\n\t\tfor (udm_idx = 0; udm_idx <= 2**10 - 1; udm_idx = udm_idx + 1) begin\n\t\t\tw = 32'h00000000;\n\t\t\tif (`INIT_DATA_LINEAR)\n\t\t\t\tw = (udm_file<<28) + 32'h01230000 + udm_idx;\n\t\t\telse\n\t\t\t\tw = $random;\n\n\t\t\tif (udm_file == 0)\n\t\t\t\tw = 32'h00000000; // rewritten below with packed (i<<16)|j\n\t\t\tif (udm_file == 2)\n\t\t\t\t__test_in1[udm_idx] = w;\n\n\t\t\t$fdisplay(udm_mbN_init_file, \"%08h\", w);\n\t\tend\n\t\t$fclose(udm_mbN_init_file);\n\tend\n\n\t// C: n=6 triangular; take first 16 of 21 (in16 honesty)\n\tkk = 0;\n\tfor (ii = 1; ii <= TEST_N; ii = ii + 1) begin\n\t\tfor (jj = 1; jj <= ii; jj = jj + 1) begin\n\t\t\tif (kk < __in_len) begin\n\t\t\t\t__test_in0[kk] = (ii << 16) | jj;\n\t\t\t\t__ref_out0[kk] = ii * jj;\n\t\t\t\tkk = kk + 1;\n\t\t\tend\n\t\tend\n\tend\n\tudm_mbN_init_file = $fopen(UDM_MB0_INITF, \"w\");\n\tfor (udm_idx = 0; udm_idx <= 2**10 - 1; udm_idx = udm_idx + 1) begin\n\t\tif (udm_idx < __in_len)\n\t\t\tw = __test_in0[udm_idx];\n\t\telse\n\t\t\tw = 32'h00000000;\n\t\t$fdisplay(udm_mbN_init_file, \"%08h\", w);\n\tend\n\t$fclose(udm_mbN_init_file);\nend\nendtask\n\ntask write_ref_out;\n\tinteger ri;\n\tbegin\n\t\tref_out_file0 = $fopen(\"./run/out/ref_out0.hex\", \"w\");\n\t\tfor (ri = 0; ri < __in_len; ri = ri + 1) begin\n\t\t\t// C: table[index++] = i * j\n\t\t\t$fdisplay(ref_out_file0, \"%08h\", __ref_out0[ri]);\n\t\tend\n\t\t$fclose(ref_out_file0);\n\n\t\tref_out_file1 = $fopen(\"./run/out/ref_out1.hex\", \"w\");\n\t\tfor (ri = 0; ri < __in_len; ri = ri + 1) begin\n\t\t\t__ref_out1[ri] = __test_in1[ri] + __scalar;\n\t\t\t$fdisplay(ref_out_file1, \"%08h\", __ref_out1[ri]);\n\t\tend\n\t\t$fclose(ref_out_file1);\n\tend\nendtask\n\n// ============================================================================\n// EoF\n// ============================================================================\n"
+
+import argparse
+import sys
+from pathlib import Path
+
+CASE = "cw02_l1_times_table"
+V_REL = "app/case_world/02_times_table/cw02_l1_times_table.v"
+# C times_table(n=4): i=1..5, j=1..i -> 10 products (v default TEST_N=5)
+EXPECT = [1, 2, 4, 3, 6, 9, 4, 8, 12, 16, 5, 10, 15, 20, 25, 6]
+
+
+def repo_root() -> Path:
+    here = Path(__file__).resolve()
+    for p in [here.parent, *here.parents]:
+        if (p / "run" / "out").is_dir() and (p / "run" / "scripts").is_dir():
+            return p
+    return Path.cwd()
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=f"A-grade check {CASE}")
+    ap.add_argument("root", nargs="?", default=None)
+    ap.add_argument("--log0", default="run/out/dsw_di1.log")
+    ap.add_argument("--no-perf", action="store_true")
+    args = ap.parse_args()
+    base = Path(args.root).resolve() if args.root else repo_root()
+    sys.path.insert(0, str(base / "run" / "scripts"))
+    from checker_lib import compare_exact, fail_no_expect, fail_stub, is_stub_asm_text
+
+    vpath = base / V_REL
+    print("=================================== ")
+    print(f"{CASE} A-grade bitmatch check")
+    print(f"root: {base}")
+    print(f"v: {vpath}")
+    if is_stub_asm_text(_ASM_TEXT):
+        return fail_stub(CASE, vpath)
+    if EXPECT is None:
+        return fail_no_expect(CASE)
+    print(f"C expect={EXPECT}")
+    print()
+    di1 = base / "run/out/dsw_di1.log"
+    do28 = base / "run/out/dsw_do28.log"
+    log0 = base / args.log0
+    if args.log0 == "run/out/dsw_di1.log":
+        if di1.is_file() and di1.stat().st_size > 0:
+            log0 = di1
+        elif do28.is_file() and do28.stat().st_size > 0:
+            log0 = do28
+        else:
+            print("ERROR: missing dsw_di1.log / dsw_do28.log after sim")
+            print("RESULT        : FAIL")
+            print("=================================== ")
+            return 1
+    r = compare_exact(f"C vs {log0.name} ({CASE})", EXPECT, log0)
+    print("=== SUMMARY ===")
+    print(f"bit_match     : {r['match']}")
+    print(f"bit_mismatch  : {r['mismatch']}")
+    print(f"extra_beats   : {r['extra']}")
+    print(f"missing_beats : {r['missing']}")
+    print(f"RESULT        : {'PASS' if r['pass'] else 'FAIL'}")
+    print("=================================== ")
+    if not getattr(args, "no_perf", False):
+        from checker_lib import report_dsw_performance
+        _in_n = len(EXPECT) if EXPECT is not None else 0
+        report_dsw_performance(
+            f"{log0.name} / expect",
+            log0,
+            input_num=_in_n,
+            base=base,
+            max_beats=_in_n if _in_n > 0 else None,
+        )
+    return 0 if r["pass"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,70 @@
+ah15_gemv：FP32 16x16 GEMV（Heavy / UPT0）
+root           : /tmp/u2-9qtwyx4e/20261208-094314-008666
+reference      : cmodel
+写入端点       : 业务写口地址/数据接受；不添加输出核验回读
+writeback      : True / {'output0/write_address': 16, 'output0/write_data': 16}
+
+=== cmodel vs UPU (Heavy / UPT0) ===
+ref : /tmp/u2-9qtwyx4e/20261208-094314-008666/run/out/cmodel.hex (16 words)
+log : /tmp/u2-9qtwyx4e/20261208-094314-008666/run/out/dsw_di3.log (16 vld=1 beats)
+compare_len : 16
+bit_match   : 16
+bit_mismatch: 0
+extra_beats : 0
+missing_beats: 0
+
+=== NUMERICAL (cmodel / standard C) ===
+model vs C bits: 0 differences
+UPU vs C bits  : 0 differences
+max abs error  : 0 (cmodel vs standard C)
+
+=== PERFORMANCE (Heavy / UPT0) ===
+upu count      : 3
+核型与分工     : 2 Heavy + 1 Medm，包含业务写地址核
+input num      : 256 products (16 outputs)
+net throughput : 9.062 cyc/product (write-data DI，按完整乘积数归一化)
+e2e start      : cyc=0 (uctl first inst after reset)
+e2e end        : cyc=2363 (last vld beat cyc=2363 最后业务写事务接受)
+e2e delay      : 2363 cycles
+e2e throughput : 9.23 cyc/product (e2e_delay / input_num)
+
+=== SUMMARY ===
+bit_match     : 16
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+
+CONFIGURATION
+{
+  "case": "ah15_gemv",
+  "writeback_profile": "udm_write_only_v2",
+  "n": 256,
+  "entry": "public",
+  "rows": 16,
+  "cols": 16,
+  "input_source": "本次装配的 UDM bank 镜像",
+  "public_root": "/mnt/d/HiPAIPjt/hipai_sys/u2chip/io/release/user_hipai_upc",
+  "public_log": "/mnt/d/HiPAIPjt/hipai_sys/u2chip/io/release/user_hipai_upc/run/out/run_sim.log",
+  "c_model_root": "/mnt/d/HiPAIPjt/hipai_sys/u2chip/app/c_model",
+  "model": "cbb_alul_ops_r0p4, RNE"
+}
+
+DETAIL (all valid output beats; hex words are binary32 bit patterns)
+index	cycle	model_hex	upu_hex	standard_hex	target_match	model_value	upu_value	standard_value	abs_model_C	abs_UPU_C	ULP_model_C	ULP_UPU_C
+0	188	3ec00000	3ec00000	3ec00000	yes	0.375	0.375	0.375	0	0	0	0
+1	333	beb00000	beb00000	beb00000	yes	-0.34375	-0.34375	-0.34375	0	0	0	0
+2	478	bf4c0000	bf4c0000	bf4c0000	yes	-0.796875	-0.796875	-0.796875	0	0	0	0
+3	623	bf7c0000	bf7c0000	bf7c0000	yes	-0.984375	-0.984375	-0.984375	0	0	0	0
+4	768	bf680000	bf680000	bf680000	yes	-0.90625	-0.90625	-0.90625	0	0	0	0
+5	913	bf100000	bf100000	bf100000	yes	-0.5625	-0.5625	-0.5625	0	0	0	0
+6	1058	3d400000	3d400000	3d400000	yes	0.046875	0.046875	0.046875	0	0	0	0
+7	1203	3f6c0000	3f6c0000	3f6c0000	yes	0.921875	0.921875	0.921875	0	0	0	0
+8	1348	3e500000	3e500000	3e500000	yes	0.203125	0.203125	0.203125	0	0	0	0
+9	1493	be800000	be800000	be800000	yes	-0.25	-0.25	-0.25	0	0	0	0
+10	1638	bee00000	bee00000	bee00000	yes	-0.4375	-0.4375	-0.4375	0	0	0	0
+11	1783	beb80000	beb80000	beb80000	yes	-0.359375	-0.359375	-0.359375	0	0	0	0
+12	1928	bc800000	bc800000	bc800000	yes	-0.015625	-0.015625	-0.015625	0	0	0	0
+13	2073	3f180000	3f180000	3f180000	yes	0.59375	0.59375	0.59375	0	0	0	0
+14	2218	3fbc0000	3fbc0000	3fbc0000	yes	1.46875	1.46875	1.46875	0	0	0	0
+15	2363	3f400000	3f400000	3f400000	yes	0.75	0.75	0.75	0	0	0	0

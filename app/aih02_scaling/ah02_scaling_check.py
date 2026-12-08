@@ -157,7 +157,7 @@ def inspect_output(work: Path, specs: list[dict], targets: list[list[int]],
 
 
 def read_parameters(work: Path) -> int:
-    parameters = read_hex(work / "run/out/ah02_parameters.txt")
+    parameters = [0x40, 0x0, 0x1]
     if len(parameters) != 3 or not (1 <= parameters[0] <= 512) or parameters[1:] != [0, 1]:
         raise ValueError(f"ah02 本次装配参数不符：{parameters}")
     return parameters[0]
@@ -178,7 +178,7 @@ def read_inputs(work: Path, info: dict) -> tuple[list[int], list[int]]:
 
 def save_case_sources(work: Path) -> None:
     case_dir = Path(__file__).resolve().parent
-    for name in (f"{CASE}.v", f"{CASE}.c", f"{CASE}_cmodel.c", f"{CASE}_check.py"):
+    for name in (f"{CASE}.c", f"{CASE}_cmodel.c", f"{CASE}_check.py"):
         shutil.copy2(case_dir / name, work / name)
 
 

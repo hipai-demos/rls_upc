@@ -1,0 +1,79 @@
+ah23_convolution：运行期原始输入FP32卷积（Mixed / UPT0）
+root           : /tmp/u2-9e96jbkw/20261208-102151-910581-public
+shape          : (1, 2, 6, 6, 2, 3, 3)
+outputs        : 32/32
+
+=== NUMERICAL (cmodel / standard C) ===
+model vs C bits: 0 differences
+max abs error  : 0
+
+=== PERFORMANCE (Mixed / UPT0) ===
+upu count      : 8
+input num      : 576 products (32 outputs)
+net throughput : 1.312 cyc/product
+e2e start      : cyc=0 (UCTL first instruction)
+e2e end        : cyc=1500 (最终业务写地址/写数据同拍握手，实际静态路由)
+e2e delay      : 1500 cycles
+e2e throughput : 2.604 cyc/product
+core burst II  : [1] cycles/product (每轮八项内部，轮间另有控制开销)
+block round II : [18] cyc/8-point round (块头后自主推进，K=1时无轮间样本)
+mean write gap : 23.61 cyc/output (完整最终写流平均间隔)
+
+=== SUMMARY ===
+bit_match     : 32
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+
+CONFIGURATION
+{
+  "case": "ah23_convolution",
+  "profile": "nchw_runtime_pump_v2",
+  "shape": {
+    "n": 1,
+    "c": 2,
+    "h": 6,
+    "w": 6,
+    "oc": 2,
+    "kh": 3,
+    "kw": 3
+  },
+  "entry": "public",
+  "public_root": "/mnt/d/HiPAIPjt/hipai_sys/u2chip/io/release/user_hipai_upc",
+  "public_log": "/mnt/d/HiPAIPjt/hipai_sys/u2chip/io/release/user_hipai_upc/run/out/run_sim.log"
+}
+
+index	cycle	cmodel_hex	upu_hex	standard_hex	match
+0	768	3e000000	3e000000	3e000000	True
+1	769	3d000000	3d000000	3d000000	True
+2	770	3e500000	3e500000	3e500000	True
+3	771	3f960000	3f960000	3f960000	True
+4	772	3f640000	3f640000	3f640000	True
+5	773	3fcc0000	3fcc0000	3fcc0000	True
+6	774	3f340000	3f340000	3f340000	True
+7	775	bee80000	bee80000	bee80000	True
+8	1485	bf800000	bf800000	bf800000	True
+9	1486	bfae0000	bfae0000	bfae0000	True
+10	1487	bfba0000	bfba0000	bfba0000	True
+11	1488	bf820000	bf820000	bf820000	True
+12	1489	3d000000	3d000000	3d000000	True
+13	1490	3e500000	3e500000	3e500000	True
+14	1491	3f960000	3f960000	3f960000	True
+15	1492	3ff00000	3ff00000	3ff00000	True
+16	776	3c800000	3c800000	3c800000	True
+17	777	3f5c0000	3f5c0000	3f5c0000	True
+18	778	3de00000	3de00000	3de00000	True
+19	779	bf680000	bf680000	bf680000	True
+20	780	bf840000	bf840000	bf840000	True
+21	781	bfa00000	bfa00000	bfa00000	True
+22	782	bf9a0000	bf9a0000	bf9a0000	True
+23	783	bf200000	bf200000	bf200000	True
+24	1493	3f580000	3f580000	3f580000	True
+25	1494	3fb60000	3fb60000	3fb60000	True
+26	1495	40110000	40110000	40110000	True
+27	1496	3f380000	3f380000	3f380000	True
+28	1497	3f5c0000	3f5c0000	3f5c0000	True
+29	1498	3de00000	3de00000	3de00000	True
+30	1499	bf680000	bf680000	bf680000	True
+31	1500	bf900000	bf900000	bf900000	True

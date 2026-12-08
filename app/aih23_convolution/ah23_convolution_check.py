@@ -121,7 +121,7 @@ def new_work(label):
 
 
 def snapshot_sources(work):
-    for name in [f"{CASE}.v", f"{CASE}.c", f"{CASE}_cmodel.c", f"{CASE}_check.py"]:
+    for name in [f"{CASE}.c", f"{CASE}_cmodel.c", f"{CASE}_check.py"]:
         shutil.copy2(CASE_DIR / name, work / name)
 
 

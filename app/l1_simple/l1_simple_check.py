@@ -400,7 +400,7 @@ def main() -> int:
     for name, prefix, bank, output_name, inactive_name, reference_name, used_upus in CHANNELS:
         log_path = root / "run/out" / (prefix + output_name)
         uctl_path = root / "run/out" / (prefix + "uctl_inst.log")
-prog_hex.words(start, finish = load_uctl_bounds(uctl_path, root, "uctl", upt=prog_hex.upt_index(prefix)))
+        start, finish = load_uctl_bounds(uctl_path, prog_hex.words(root, "uctl", upt=prog_hex.upt_index(prefix)))
         finishes.append(finish)
         beats = load_dsw_vld_data(log_path, through_cycle=finish)
         if load_dsw_vld_data(root / "run/out" / (prefix + inactive_name), through_cycle=finish):

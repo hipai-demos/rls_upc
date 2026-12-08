@@ -25,10 +25,12 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import unicodedata
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "run" / "scripts"))
 import prog_hex
 
 prog_hex.install()
@@ -232,22 +234,15 @@ def _write_words(path: Path, words: list[int]) -> None:
 
 
 def _synth_aih05_side() -> bool:
-    """Derive ah05 side files from frozen .v plan + spread bank0 (not fresh UASM inputs)."""
-    case_dir = APP / "aih05_reduce"
-    if str(case_dir) not in sys.path:
-        sys.path.insert(0, str(case_dir))
+    """Derive ah05 side files from the generator and spread bank0."""
+    gen_py = ROOT.parents[2] / "app" / "aihot" / "ah05_reduce" / "ah05_reduce_gen.py"
+    if not gen_py.is_file():
+        emit("synth aih05: no generator\n")
+        return False
+    if str(gen_py.parent) not in sys.path:
+        sys.path.insert(0, str(gen_py.parent))
     import ah05_reduce_gen as gen  # type: ignore
-    source = (case_dir / "ah05_reduce.v").read_text(encoding="utf-8")
-    _, begin, rest = source.partition(gen.GENERATED_BEGIN)
-    body, end, _ = rest.partition(gen.GENERATED_END)
-    fields = re.search(r"REDUCE_ROWS=(\d+), REDUCE_COLS=(\d+)", body)
-    if not begin or not end or fields is None:
-        emit("synth aih05: .v missing shape\n")
-        return False
-    plan, variants, expected_body = gen.make_deployment(*map(int, fields.groups()))
-    if body != expected_body:
-        emit("synth aih05: .v body mismatch\n")
-        return False
+    plan, variants, _body = gen.make_deployment(32, 32)
     bank0 = IN_DIR / "udm_mb0_init.hex"
     if not bank0.is_file():
         emit("synth aih05: no udm_mb0_init.hex\n")
@@ -271,7 +266,7 @@ def _synth_aih05_side() -> bool:
     _write_words(IN_DIR / "ah05_input_words.txt", raw)
     write_exact(OUT_DIR / "ah05_plan.json", (json.dumps(plan, indent=2) + "\n").encode("utf-8"))
     write_exact(OUT_DIR / "ah05_variants.json", (json.dumps(variants, indent=2) + "\n").encode("utf-8"))
-    emit("synth aih05 side from .v+bank0\n")
+    emit("synth aih05 side from generator+bank0\n")
     return True
 
 
@@ -608,7 +603,8 @@ def run_cmd(cmd: list[str], log_path: Path, timeout: float | None = None) -> tup
     env = os.environ.copy()
     # aih checkers import app.lib.* from the main repo.
     main_root = str(ROOT.parents[2])
-    env["PYTHONPATH"] = str(ROOT) + os.pathsep + main_root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    scripts = str(ROOT / "run" / "scripts")
+    env["PYTHONPATH"] = scripts + os.pathsep + str(ROOT) + os.pathsep + main_root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     cmodel = Path(main_root) / "app" / "c_model"
     if cmodel.is_dir():
         env.setdefault("U2CHIP_CMODEL_ROOT", str(cmodel))
@@ -795,9 +791,13 @@ def _run_case(name: str) -> int:
         rel = "./" + sim.relative_to(ROOT).as_posix()
         emit(rel + "\n\n")
         cmd = [str(sim)] if sim.suffix == ".vrl" else ["/usr/bin/vvp", str(sim)]
-        rc, vvp_text, _cmd_dt = run_cmd(
-            cmd, _case_log.parent / f"{name}.vvp.log", timeout=20 * 60
-        )
+        fd, raw = tempfile.mkstemp(prefix=name + '.', suffix='.tmp')
+        os.close(fd)
+        sim_log = Path(raw)
+        try:
+            rc, vvp_text, _cmd_dt = run_cmd(cmd, sim_log, timeout=20 * 60)
+        finally:
+            sim_log.unlink(missing_ok=True)
         kind = "verilator " + sim.name if sim.suffix == ".vrl" else "iverilog vvp"
         header = f"-case : {name}\n-simulator : {kind}\n-cmd : {rel}\n{rel}\n"
         log_bytes = (header + vvp_text).encode("utf-8")
@@ -845,9 +845,15 @@ def _run_case(name: str) -> int:
             return 1
         emit("./" + checker.relative_to(ROOT).as_posix() + "\n")
         os.environ["PUT_CASE_LOG"] = str((OUT_DIR / "run_sim.log").resolve())
-        check_rc, check_text, _cmd_dt = run_cmd(
-            [sys.executable, str(checker)], _case_log.parent / f"{name}_check.log", timeout=180
-        )
+        fd, raw = tempfile.mkstemp(prefix=name + '.', suffix='.tmp')
+        os.close(fd)
+        check_log = Path(raw)
+        try:
+            check_rc, check_text, _cmd_dt = run_cmd(
+                [sys.executable, str(checker)], check_log, timeout=180
+            )
+        finally:
+            check_log.unlink(missing_ok=True)
         body = check_text.strip()
         if body:
             log_only(body + "\n")

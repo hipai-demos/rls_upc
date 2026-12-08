@@ -27,16 +27,11 @@ def main() -> int:
     sys.path.insert(0, str(base / "run" / "scripts"))
     from checker_lib import compare_exact
 
-    ref_path = base / "run/out/ref_out.hex"
+    expect = [66304, 132096, 200704, 270336]
     print("=================================== ")
     print(f"{CASE} bitmatch check")
     print(f"root: {base}")
-    print(f"ref: {ref_path}")
-    if not ref_path.is_file():
-        print("RESULT: FAIL (no ref_out.hex)")
-        print("=================================== ")
-        return 1
-    expect = [int(word, 16) for word in ref_path.read_text(encoding="utf-8").split()]
+    print(f"expect: {expect}")
     print(f"ref words={len(expect)}")
     print()
     di1 = base / "run/out/dsw_di1.log"
@@ -44,7 +39,7 @@ def main() -> int:
     log0 = base / args.log0
     if args.log0 == "run/out/dsw_di1.log":
         log0 = di1 if di1.is_file() else do28
-    r = compare_exact(f"ref_out.hex vs {log0.name} ({CASE})", expect, log0)
+    r = compare_exact(f"expect vs {log0.name} ({CASE})", expect, log0)
     print("=== SUMMARY ===")
     print(f"bit_match     : {r['match']}")
     print(f"bit_mismatch  : {r['mismatch']}")

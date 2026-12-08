@@ -545,10 +545,13 @@ def device_main():
     args = ap.parse_args()
     if sys.platform != "linux" or Path(sys.executable).resolve() != Path("/usr/bin/python3").resolve():
         ap.error("请在Ubuntu-26.04使用/usr/bin/python3")
-    import ah24_bp_program as program
     if any(name != "WAVE_VCD_DISABLE" for name in args.defineHW):
         ap.error("本例只绑定工作区upc_noVCD.vrl，不支持其他硬件宏配置")
     if args.run:
+        prog_dir = ROOT.parents[2] / "app" / "aihot" / "ah24_bp"
+        if prog_dir.is_dir() and str(prog_dir) not in sys.path:
+            sys.path.insert(0, str(prog_dir))
+        import ah24_bp_program as program
         p = quant_configuration(args.m,args.k,args.n,args.fx,args.fw,args.fdy,not args.serial)
         from zoneinfo import ZoneInfo
         stamp = dt.datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y%m%d-%H%M%S-%f")

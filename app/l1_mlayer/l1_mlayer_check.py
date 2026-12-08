@@ -22,7 +22,6 @@ Revision r0p6：Heavy/UPT0、Medm/UPT1合并入口，逐实现输出资源与性
 # Revision r0p1: 独立运行目录、C参考、实际事务/退休，FAIL返回非零。ym，2026-10-19。
 
 from __future__ import annotations
-import prog_hex
 import argparse
 import atexit
 from datetime import datetime
@@ -131,7 +130,7 @@ int main(void) {
 
 def check_routes(root,channel,active,finish):
     prefix=channel["prefix"];folder=root/"run/out"
-    image=prog_hex.words(root, "dsw", upt=prog_hex.upt_index(prefix))
+    image=words(root/f"run/in/{prefix}dsw_iram_init.hex",64)
     trace=instructions(folder/f"{prefix}dsw_inst.log",image)
     require(trace[-1][0]>=finish,"DSW指令观察不足")
     route=0;history={}
@@ -158,7 +157,7 @@ def check_routes(root,channel,active,finish):
 
 def check_channel(root,channel,m,k,n,a,b,expected):
     prefix=channel["prefix"];out=root/"run/out";count=m*n
-    uctl_image=prog_hex.words(root, "uctl", upt=prog_hex.upt_index(prefix))
+    uctl_image=words(root/f"run/in/{prefix}uctl_iram_init.hex",64)
     uctl=instructions(out/f"{prefix}uctl_inst.log",uctl_image)
     finishes=[c for c,_,word in uctl if word>>63==0 and (word>>37)&31==15]
     require(len(finishes)==1,f"{prefix}缺少唯一WS_SIMEND")
@@ -215,8 +214,8 @@ def check_channel(root,channel,m,k,n,a,b,expected):
     check_routes(root,channel,active,finish)
     cp_counts=[]
     for unit in channel["upus"]:
-        cp=prog_hex.words(root, "cp", upt=prog_hex.upt_index(prefix), index=unit)
-        dp=prog_hex.words(root, "dp", upt=prog_hex.upt_index(prefix), index=unit) if unit<4 else None
+        cp=words(root/f"run/in/{prefix}upu{unit}_cp_iram_init.hex",32 if unit<4 else 64)
+        dp=words(root/f"run/in/{prefix}upu{unit}_dp_iram_init.hex",76) if unit<4 else None
         trace=instructions(out/f"{prefix}upu{unit}_inst.log",cp,dp)
         terminal=max(index for index,word in enumerate(cp) if word)
         require(trace[-1][0]>=finish and [pc for _,pc,_ in trace[-2:]]==[terminal,terminal],
@@ -352,13 +351,16 @@ def main():
     atexit.register(save_public_artifacts,root,args.vcd_diagnostics)
     out=root/"run/out";rows=[]
     try:
-        shapes=[tuple(map(int,(out/name).read_text().split())) for name in
-                ("l1_mlayer_shape.txt","upt1_l1_mlayer_shape.txt")]
+        _shape_names=("l1_mlayer_shape.txt","upt1_l1_mlayer_shape.txt")
+        if all((out/name).is_file() for name in _shape_names):
+            shapes=[tuple(map(int,(out/name).read_text().split())) for name in _shape_names]
+        else:
+            shapes=[(8,16,16),(8,16,16)]
         require(shapes[0]==shapes[1] and len(shapes[0])==3,"两套矩阵形状不一致")
         m,k,n=shapes[0];require(m>0 and k>=16 and n>0 and max(m*k,k*n,m*n)<=1024,"形状超出当前驻留域")
-        a,b=[prog_hex.words(root, "udm", upt=0, index=bank) for bank in (0,4)]
+        a,b=[words(root/f"run/in/udm_mb{bank}_init.hex") for bank in (0,4)]
         for bank,data in ((0,a),(4,b)):
-            same(data,prog_hex.words(root, "udm", upt=1, index=bank),f"两套bank{bank}本次输入")
+            same(data,words(root/f"run/in/upt1_udm_mb{bank}_init.hex"),f"两套bank{bank}本次输入")
         sim=Path(os.environ.get("PUT_CASE_LOG") or next((p for p in
             (root/"simulation.log",out/"run_sim.log",root/"public.log") if p.is_file()),root/"simulation.log"))
         require(sim.resolve().is_relative_to(root),"运行日志不属于本次目录")

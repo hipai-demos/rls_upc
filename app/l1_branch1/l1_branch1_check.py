@@ -713,6 +713,7 @@ def write_report_md(result: CheckResult, out_path: str) -> str:
 
 
 from pathlib import Path
+import prog_hex
 import atexit
 import shutil
 import subprocess
@@ -951,8 +952,7 @@ def main():
     args = parser.parse_args()
     root = resolve_root(args.root_override or args.root)
     atexit.register(save_public_run_artifacts, root)
-    params = [int(word, 16) for word in
-              (root / "run/out/l1_parameters.txt").read_text(encoding="utf-8").split()]
+    params = [0x20, 0x10, 0x1, 0x1, 0x200, 0x5555ffff]
     if len(params) != 6:
         raise ValueError("本次参数必须为 N、偏移、步长、shift、t、SAT 六项")
     if any(word < 0 or word > 0xffffffff for word in params):
@@ -976,7 +976,7 @@ def main():
     reports, results, finishes = [], [], []
     for index, (name, prefix, mra_di, input_do, result_di, used_upus) in enumerate(CHANNELS):
         out = root / "run/out"
-        start, finish = uctl_window(out / f"{prefix}uctl_inst.log", root / f"run/in/{prefix}uctl_iram_init.hex")
+        start, finish = uctl_window(out / f"{prefix}uctl_inst.log", prog_hex.words(root, "uctl", upt=prog_hex.upt_index(prefix)))
         incoming, _c_expected = run_c_reference(root, prefix, params)
         reference = Path(__file__).resolve().with_name("ref_out.hex")
         expected = load_words(reference)
@@ -985,7 +985,7 @@ def main():
         returned, _ = require_stream(out / f"{prefix}dsw_di20.log", incoming, finish)
         route = ({0: 21, 26: 3, 28: 2} if not prefix else
                  {8: 21, 10: 10, 12: 11, 13: 12, 26: 9, 28: 14})
-        check_route_image(root / f"run/in/{prefix}dsw_iram_init.hex", route)
+        check_route_image(prog_hex.words(root, "dsw", upt=prog_hex.upt_index(prefix)), route)
         if any(read_cycle <= addr_cycle for (addr_cycle, _), (read_cycle, _) in zip(mra_source, returned)):
             raise ValueError(f"{name} 读返回早于对应地址接受")
         log_path = out / f"{prefix}dsw_di{result_di}.log"

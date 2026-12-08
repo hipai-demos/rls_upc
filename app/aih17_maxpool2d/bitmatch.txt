@@ -1,0 +1,73 @@
+ah17_maxpool2d：FP32 8x8 2x2 MaxPool，默认仅Medm/UPT1、七核、II=1
+root           : /tmp/u2-khdel1yd/20261208-094544-844215
+reference      : cmodel
+
+=== cmodel vs UPU (Medm / UPT1) ===
+compare_len : 16
+bit_match   : 16
+bit_mismatch: 0
+extra_beats : 0
+missing_beats: 0
+writeback   : True / {'output0/write_address': 16, 'output0/write_data': 16}
+input count : 64 / 64
+input II    : [1] cyc/value，target=1
+=== PERFORMANCE (Medm / UPT1) ===
+upu count      : 7
+核型与分工     : 4 Heavy + 3 Medm，原值读取直接业务写回，包含供址、比较、原值读取和业务写回
+input num      : 64 values (16 windows)
+net throughput : 1 cyc/input (结果流按64个原始输入归一化)
+e2e start      : cyc=0 (本UPT UCTL首指令)
+e2e end        : cyc=125 (沿既有业务写源接受端点)
+e2e delay      : 125 cycles
+e2e throughput : 1.953 cyc/input
+
+=== NUMERICAL (cmodel / standard C) ===
+model vs C bits: 0 differences
+UPU vs C bits  : 0 differences
+max abs error  : 0 (cmodel vs standard C)
+
+=== SUMMARY ===
+bit_match     : 16
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+
+CONFIGURATION
+{
+  "case": "ah17_maxpool2d",
+  "writeback_profile": "udm_single_ii1_maxpool_v5",
+  "n": 64,
+  "entry": "public",
+  "rows": 8,
+  "cols": 8,
+  "kh": 2,
+  "kw": 2,
+  "sh": 2,
+  "sw": 2,
+  "upt_count": 1,
+  "active_upt": 1,
+  "input_source": "本次装配的 UDM bank 镜像",
+  "public_root": "/mnt/d/HiPAIPjt/hipai_sys/u2chip/io/release/user_hipai_upc",
+  "public_log": "/mnt/d/HiPAIPjt/hipai_sys/u2chip/io/release/user_hipai_upc/run/out/run_sim.log",
+  "c_model_root": "/mnt/d/HiPAIPjt/hipai_sys/u2chip/app/c_model",
+  "model": "cbb_alul_ops_r0p4, RNE"
+}
+
+upt	local_index	global_index	cycle	model_hex	upu_hex	standard_hex	target_match	model_value	upu_value	standard_value	abs_model_C	abs_UPU_C
+1	0	0	65	3e000000	3e000000	3e000000	yes	0.125	0.125	0.125	0	0
+1	1	1	69	3ec00000	3ec00000	3ec00000	yes	0.375	0.375	0.375	0	0
+1	2	2	73	3f200000	3f200000	3f200000	yes	0.625	0.625	0.625	0	0
+1	3	3	77	3f600000	3f600000	3f600000	yes	0.875	0.875	0.875	0	0
+1	4	4	81	3f800000	3f800000	3f800000	yes	1	1	1	0	0
+1	5	5	85	3e800000	3e800000	3e800000	yes	0.25	0.25	0.25	0	0
+1	6	6	89	3f000000	3f000000	3f000000	yes	0.5	0.5	0.5	0	0
+1	7	7	93	3f400000	3f400000	3f400000	yes	0.75	0.75	0.75	0	0
+1	8	8	97	3f800000	3f800000	3f800000	yes	1	1	1	0	0
+1	9	9	101	3e000000	3e000000	3e000000	yes	0.125	0.125	0.125	0	0
+1	10	10	105	3ec00000	3ec00000	3ec00000	yes	0.375	0.375	0.375	0	0
+1	11	11	109	3f200000	3f200000	3f200000	yes	0.625	0.625	0.625	0	0
+1	12	12	113	3f600000	3f600000	3f600000	yes	0.875	0.875	0.875	0	0
+1	13	13	117	3f800000	3f800000	3f800000	yes	1	1	1	0	0
+1	14	14	121	3e800000	3e800000	3e800000	yes	0.25	0.25	0.25	0	0
+1	15	15	125	3f000000	3f000000	3f000000	yes	0.5	0.5	0.5	0	0

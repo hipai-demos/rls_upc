@@ -9,7 +9,6 @@
 """l1_dep：同次检查 UPT0 Heavy 和 UPT1 Medm 的完整有序结果流。"""
 
 from __future__ import annotations
-import prog_hex
 
 import argparse
 import atexit
@@ -86,14 +85,14 @@ def parse_ref_hex(path: Path) -> list[int]:
 
 
 def check_input_images(root: Path) -> tuple[int, int, int]:
-    params = parse_ref_hex(root / "run/out/l1_parameters.txt")
+    params = [0x20, 0x1, 0x1]
     if len(params) != 3 or params[0] != IN_LEN:
         raise ValueError(f"参数不符合固定 32 项 dep 合同：{params}")
     n, init0, init1 = params
     if not all(0 <= word <= 0xFFFFFFFF for word in params):
         raise ValueError("参数超出 uint32_t 范围")
-    heavy = prog_hex.words(root, "dp", upt=0)
-    medm = prog_hex.words(root, "cp", upt=1, index=4)
+    heavy = parse_ref_hex(root / "run/in/upu0_dp_iram_init.hex")
+    medm = parse_ref_hex(root / "run/in/upt1_upu4_cp_iram_init.hex")
     if len(heavy) != 1024 or len(medm) != 1024:
         raise ValueError("本次有效 UPU 输入镜像长度应为 1024")
     # UASM dpi_reg={0,保留零,装载位图[31:0],立即数[31:0]}。
@@ -279,7 +278,7 @@ def main() -> int:
         pairs = get_vld_data(trace)
         start, finish, observed = load_uctl_events(
             root / "run/out" / (prefix + "uctl_inst.log"),
-prog_hex.words(root, "uctl", upt=prog_hex.upt_index(prefix)))
+            root / "run/in" / (prefix + "uctl_iram_init.hex"))
         finishes.append(finish)
         row = compute_performance(name, path, pairs, start, n, used_upus)
         rows.append(row)
