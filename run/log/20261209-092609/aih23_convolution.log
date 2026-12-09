@@ -1,0 +1,58 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih23_convolution
+
+@ 2. compiling sw 
+cp ./app/aih23_convolution/aih23_convolution.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+ensure_uasm_side: no side files in this release for aih23_convolution
+cp ./app/aih23_convolution/ref_out.hex ./run/out/ref_out.hex
+./app/aih23_convolution/ah23_convolution_check.py
+ah23_convolution：运行期原始输入FP32卷积（Mixed / UPT0）
+root           : /tmp/u2-o_w_qthh/20261209-093649-582730-public
+shape          : (1, 2, 6, 6, 2, 3, 3)
+outputs        : 32/32
+
+=== NUMERICAL (cmodel / standard C) ===
+model vs C bits: 0 differences
+max abs error  : 0
+
+=== PERFORMANCE (Mixed / UPT0) ===
+upu count      : 8
+input num      : 576 products (32 outputs)
+net throughput : 1.312 cyc/product
+e2e start      : cyc=0 (UCTL first instruction)
+e2e end        : cyc=1500 (最终业务写地址/写数据同拍握手，实际静态路由)
+e2e delay      : 1500 cycles
+e2e throughput : 2.604 cyc/product
+core burst II  : [1] cycles/product (每轮八项内部，轮间另有控制开销)
+block round II : [18] cyc/8-point round (块头后自主推进，K=1时无轮间样本)
+mean write gap : 23.61 cyc/output (完整最终写流平均间隔)
+
+=== SUMMARY ===
+bit_match     : 32
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 1m04s  ; 5-check result: 0.8s  total: 1m05s
+check result: PASS
+

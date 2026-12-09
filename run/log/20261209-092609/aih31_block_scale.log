@@ -1,0 +1,55 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih31_block_scale
+
+@ 2. compiling sw 
+cp ./app/aih31_block_scale/aih31_block_scale.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+ensure_uasm_side: no side files in this release for aih31_block_scale
+cp ./app/aih31_block_scale/ref_out.hex ./run/out/ref_out.hex
+./app/aih31_block_scale/ah31_block_scale_check.py
+=================================== 
+case: aih31_block_scale
+root: <rls_upc>
+result: dsw_di1.log vs ref_out.hex: 5/5 matched, 5 observed
+=== SUMMARY ===
+input num      : 5
+output num     : 5
+compared words : 5
+bit_match     : 5
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+=================================== 
+=== PERFORMANCE (result) ===
+alu count      : 1 (1 Heavy + 0 Medm; 1 UPU cores)
+log            : <rls_upc>/run/out/dsw_di1.log (5 events)
+input num      : 5
+net throughput : 9 cyc/result
+per-alu ii     : 9 alu*cyc/result
+e2e start      : cyc=0
+e2e end        : cyc=54 (last=52 + 2)
+e2e delay      : 54 cycles
+e2e throughput : 10.8 cyc/input
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 5.0s  ; 5-check result: 0.0s  total: 5.1s
+check result: PASS
+

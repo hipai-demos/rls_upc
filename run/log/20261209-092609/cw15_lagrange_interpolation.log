@@ -1,0 +1,59 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw15_lagrange_interpolation
+
+@ 2. compiling sw 
+cp ./app/cw15_lagrange_interpolation/cw15_lagrange_interpolation.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw15_lagrange_interpolation/ref_out.hex ./run/out/ref_out.hex
+./app/cw15_lagrange_interpolation/cw15_lagrange_interpolation_check.py
+uctl IRAM=67/1024 targets=[]
+dsw IRAM=15/1024 targets=[]
+upu4 IRAM=443/1024 targets=[3, 11, 27, 31, 33, 61, 176, 212, 232, 252]
+upu5 IRAM=293/1024 targets=[3, 11, 39, 71, 176, 212, 232, 252]
+upu6 IRAM=345/1024 targets=[3, 11, 51, 58, 61, 86, 176, 212, 232, 252]
+upu7 IRAM=342/1024 targets=[3, 11, 83, 115, 176, 212, 232, 252]
+frame=0 n=4 x=0.25 inputs=12 duplicate=0 query_C=152 pair=922 commit=923 e2e=771 factor_II=32
+frame=1 n=4 x=2 inputs=12 duplicate=0 query_C=1005 pair=1775 commit=1776 e2e=771 factor_II=32
+frame=2 n=4 x=1 inputs=12 duplicate=0 query_C=1858 pair=2628 commit=2629 e2e=771 factor_II=32
+frame=3 n=3 x=1.5 inputs=6 duplicate=1 query_C=2711 pair=3195 commit=3196 e2e=485 factor_II=32
+frame=4 n=1 x=-8 inputs=0 duplicate=0 query_C=3278 pair=3317 commit=3318 e2e=40 factor_II=NA
+frame=5 n=0 x=1 inputs=0 duplicate=0 query_C=3400 pair=3419 commit=3420 e2e=20 factor_II=NA
+frame=6 n=8 x=0.75 inputs=56 duplicate=0 query_C=3502 pair=6056 commit=6057 e2e=2555 factor_II=32
+frame=7 n=2 x=-1 inputs=2 duplicate=0 query_C=6139 pair=6401 commit=6402 e2e=263 factor_II=NA
+factor_words=100 guarded_divisions=2 write_bitmatch=8/8 std_max_ulp=0 extra_beats=0 missing_beats=0 SIMEND=1
+=== PERFORMANCE (UPT0) ===
+dtype          : fp32
+core           : Medm/UPT0
+alu count       : 7 (5 arithmetic, 2 address)
+input num       : 12
+net throughput  : 32 cyc/result
+per-alu ii      : 224 alu*cyc/result
+ii bound        : 20 cyc/factor
+e2e delay       : 771 cyc (first query MRA to SRAM commit, n=4)
+e2e throughput  : 64.25 cyc/input (n=4)
+=== SUMMARY ===
+bit_match       : 8
+bit_mismatch    : 0
+RESULT          : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 33.4s  ; 5-check result: 0.2s  total: 33.7s
+check result: PASS
+

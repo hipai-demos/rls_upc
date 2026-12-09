@@ -1,51 +1,65 @@
-#include "cw_int.h"
+/* ============================================================================
+ * File: cw31_kalman_filter.c
+ * Description:
+ *     1D scalar Kalman filter in FP32.
+ *     Starts with x = z[0], p = 1.0f; guards n <= 0 and (p_pred + r) == 0.0f.
+ * Revision:
+ *     r0p0: Integer Q15 version. 2026/10/04
+ *     r0p1: Restore native FP32 clean C with 8-step tracking selftest. 2026/11/26
+ * ============================================================================ */
 
-/* Scalar Kalman. z, q, r, x_est are int32 in the measurement unit.
- * p starts at 1. The gain is Q15:
- *   K = (p_pred << 15) / (p_pred + r)    (toward-zero division)
- *   x = x_pred + (K * (z - x_pred) >> 15)
- *   p = ((32768 - K) * p_pred) >> 15
- * p_pred + r == 0 uses K = 32768.
- */
-void kalman_filter(const int32_t *z, int32_t n, int32_t q, int32_t r,
-                   int32_t *x_est, int32_t *p_est)
+void kalman_filter(const float *z, int n, float q, float r,
+                   float *x_est, float *p_est)
 {
-    int32_t i;
-    int32_t x = (n > 0) ? z[0] : 0;
-    int32_t p = 1;
-
-    for (i = 0; i < n; i++) {
-        int32_t x_pred = x;
-        int32_t p_pred = cw_sat32((int64_t)p + q);
-        int32_t den = cw_sat32((int64_t)p_pred + r);
-        int32_t K = (den == 0) ? CW_Q15 : cw_sat32(((int64_t)p_pred << 15) / den);
-        int32_t innov = cw_sat32((int64_t)z[i] - x_pred);
-        x = cw_sat32((int64_t)x_pred + (((int64_t)K * innov) >> 15));
-        p = cw_sat32(((int64_t)(CW_Q15 - K) * p_pred) >> 15);
+    int i;
+    float x, p;
+    if (n <= 0) {
+        return;
+    }
+    x = z[0];
+    p = 1.0f;
+    for (i = 0; i < n; ++i) {
+        float x_pred = x;
+        float p_pred = p + q;
+        float den = p_pred + r;
+        float K = (den == 0.0f) ? 1.0f : (p_pred / den);
+        x = x_pred + K * (z[i] - x_pred);
+        p = (1.0f - K) * p_pred;
         x_est[i] = x;
         p_est[i] = p;
     }
 }
 
-/* ---- freestanding selftest (rdcycle latency) ---- */
+#if !defined(CASE_NO_MAIN) && !defined(L1_REFERENCE_ONLY)
+#include <math.h>
 #include <stdio.h>
-#include <stdint.h>
-#include <string.h>
-#include "perf_monitor.h"
 
 int main(void)
 {
-    int32_t z[2] = {4, 9};
-    int32_t xe[2], pe[2];
-    uint64_t t0, t1;
+    const float z[8] = {4.0f, 4.6f, 4.9f, 5.1f, 4.8f, 5.2f, 5.05f, 4.95f};
+    float xe[8], pe[8];
+    const float q = 0.05f;
+    const float r = 0.25f;
+    double rx = z[0], rp = 1.0;
+    int i;
     int fail = 0;
 
-    t0 = perf_monitor_start();
-    kalman_filter(z, 2, 0, 1, xe, pe);
-    t1 = perf_monitor_end();
-    if (!(xe[0] == 4 && xe[1] == 4 && pe[0] == 0 && pe[1] == 0))
+    kalman_filter(z, 8, q, r, xe, pe);
+
+    for (i = 0; i < 8; ++i) {
+        double pp = rp + q;
+        double K = pp / (pp + r);
+        rx = rx + K * (z[i] - rx);
+        rp = (1.0 - K) * pp;
+        if (fabs((double)xe[i] - rx) > 1e-5 || fabs((double)pe[i] - rp) > 1e-5) {
+            fail = 1;
+        }
+    }
+    if (pe[7] <= 0.0f || pe[7] >= pe[0]) {
         fail = 1;
-    printf("LAT kalman_filter cycles=%u\n", (unsigned)(t1 - t0));
-    printf(fail ? "kalman_filter: FAIL\n" : "kalman_filter: PASS\n");
+    }
+
+    printf("kalman_filter(fp32, n=8): %s\n", fail ? "FAIL" : "PASS");
     return fail;
 }
+#endif

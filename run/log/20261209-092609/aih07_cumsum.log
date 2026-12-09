@@ -1,0 +1,125 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih07_cumsum
+
+@ 2. compiling sw 
+cp ./app/aih07_cumsum/aih07_cumsum.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp uasm_ref ah07_parameters.txt
+cp ./app/aih07_cumsum/ref_out.hex ./run/out/ref_out.hex
+./app/aih07_cumsum/ah07_cumsum_check.py
+case artifacts : <rls_upc>/run/compiler-ai/aihot/ah07_cumsum/20261209-093314-808699
+ah07_cumsum：同次运行，各实现分别检查
+root           : <rls_upc>/run/compiler-ai/aihot/ah07_cumsum/20261209-093314-808699
+reference      : cmodel; 原C/cmodel逐项FADD/RNE
+=== cmodel / standard C vs UPU (Heavy / UPT0) ===
+log : <rls_upc>/run/compiler-ai/aihot/ah07_cumsum/20261209-093314-808699/run/out/dsw_di1.log
+compare_len : 64
+bit_match   : 64
+bit_mismatch: 0
+extra_beats : 0
+missing_beats: 0
+writeback      : True / {'write_address': 64, 'write_data': 64}
+写入观察       : 实际DI valid/ready及所属UPT装配路由；DSW沿后到达、下一上升沿p8接受；同时核对实际DO48/DO49
+model vs C bits: 0 differences
+UPU vs C bits  : 0 differences
+max abs error  : 0 (cmodel vs standard C)
+输入 II        : 8 cyc/input
+输出间隔       : 8 cyc/result
+
+=== PERFORMANCE (Heavy / UPT0) ===
+dtype          : fp32
+alu count      : 3 (1 Heavy + 1 Medm; 2 UPU cores)
+核型与分工     : Heavy UPU0原始读址/顺序FADD，Medm UPU4辅助写址
+input num      : 64 (本套原始输入数，不把另一套副本计入分母)
+net throughput : 8 cyc/input (原始输入接受间隔)
+per-alu ii     : 24 alu*cyc/input
+e2e start      : cyc=0 (本UPT复位后UCTL首指令)
+write arrival  : cyc=538 (最后业务写请求沿后到达)
+e2e end        : cyc=539 (本地p8最后业务写接受)
+e2e delay      : 539 cycles
+e2e throughput : 8.422 cyc/input (e2e delay / input num)
+
+=== cmodel / standard C vs UPU (Medm / UPT1) ===
+log : <rls_upc>/run/compiler-ai/aihot/ah07_cumsum/20261209-093314-808699/run/out/upt1_dsw_di9.log
+compare_len : 64
+bit_match   : 64
+bit_mismatch: 0
+extra_beats : 0
+missing_beats: 0
+writeback      : True / {'write_address': 64, 'write_data': 64}
+写入观察       : 实际DI valid/ready及所属UPT装配路由；DSW沿后到达、下一上升沿p8接受
+model vs C bits: 0 differences
+UPU vs C bits  : 0 differences
+max abs error  : 0 (cmodel vs standard C)
+输入 II        : 7 cyc/input
+输出间隔       : 7 cyc/result
+
+=== PERFORMANCE (Medm / UPT1) ===
+dtype          : fp32
+alu count      : 3 (1 Heavy + 1 Medm; 2 UPU cores)
+核型与分工     : Medm UPU4 lane1顺序FADD、lane0写址，Heavy UPU0辅助读址
+input num      : 64 (本套原始输入数，不把另一套副本计入分母)
+net throughput : 7 cyc/input (原始输入接受间隔)
+per-alu ii     : 21 alu*cyc/input
+e2e start      : cyc=0 (本UPT复位后UCTL首指令)
+write arrival  : cyc=467 (最后业务写请求沿后到达)
+e2e end        : cyc=468 (本地p8最后业务写接受)
+e2e delay      : 468 cycles
+e2e throughput : 7.312 cyc/input (e2e delay / input num)
+
+=== cmodel / standard C vs UPU (Medm / UPT2) ===
+log : <rls_upc>/run/compiler-ai/aihot/ah07_cumsum/20261209-093314-808699/run/out/upt2_dsw_di9.log
+compare_len : 64
+bit_match   : 64
+bit_mismatch: 0
+extra_beats : 0
+missing_beats: 0
+writeback      : True / {'write_address': 64, 'write_data': 64}
+写入观察       : 实际DI valid/ready及所属UPT装配路由；DSW沿后到达、下一上升沿p8接受
+model vs C bits: 0 differences
+UPU vs C bits  : 0 differences
+max abs error  : 0 (cmodel vs standard C)
+输入 II        : 7 cyc/input
+输出间隔       : 7 cyc/result
+
+=== PERFORMANCE (Medm / UPT2) ===
+dtype          : fp32
+alu count      : 3 (1 Heavy + 1 Medm; 2 UPU cores)
+核型与分工     : Medm UPU4 lane1顺序FADD、lane0写址，Heavy UPU0辅助读址
+input num      : 64 (本套原始输入数，不把另一套副本计入分母)
+net throughput : 7 cyc/input (原始输入接受间隔)
+per-alu ii     : 21 alu*cyc/input
+e2e start      : cyc=0 (本UPT复位后UCTL首指令)
+write arrival  : cyc=467 (最后业务写请求沿后到达)
+e2e end        : cyc=468 (本地p8最后业务写接受)
+e2e delay      : 468 cycles
+e2e throughput : 7.312 cyc/input (e2e delay / input num)
+
+=== SUMMARY ===
+bit_match     : 192
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 3.8s  ; 5-check result: 0.5s  total: 4.3s
+check result: PASS
+

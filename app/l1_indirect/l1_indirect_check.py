@@ -15,6 +15,7 @@ Revision: r0p22，Codex，2026/10/27。Heavy首项直发、接收/返回接续�
 Revision: r0p23，Codex，2026/10/27。Medm四核4/4，核完整中间数据及写地址隔离；32/64项上限185/313拍。
 Revision: r0p24，Codex，2026/10/29。Heavy四拍前瞻日历；五拍部署显式保留为forward5。
 Revision: r0p25，Codex，2026/10/29。Medm四拍主体及压缩收尾，核连续Q/DONE及原完整业务。
+Revision: r0p26，Codex，2026/11/30。性能段输出本实现的 uint32 主精度。
 """
 
 # l1_indirect_vcd.py 的历史修订（原布局）：
@@ -520,7 +521,7 @@ def load_stream(path):
 
 def load_instructions(path, image):
     """把实际执行的控制指令绑定到本次装配镜像。"""
-    words = list(image) if isinstance(image, (list, tuple)) else [int(x, 16) for x in image.read_text(encoding='utf-8').split()]
+    words = [int(x, 16) for x in image.read_text(encoding='utf-8').split()]
     result = []
     for line in path.read_text(encoding='utf-8').splitlines():
         if not line.strip() or line.startswith('#'):
@@ -702,20 +703,22 @@ def check_logs(folder, implementation):
 
 
 REDUCED_IMPLEMENTATIONS = (
-    dict(name='l1_indirect_heavy', upt=0, prefix='', schedule='heavy_forward4', frame=4,
-         new_channel=1, address_channel=0, upus=((0,0),(0,1),(0,3),(0,4))),
+    dict(name='l1_indirect_heavy', upt=0, prefix='', schedule='heavy_2h4', frame=4,
+         new_channel=3, address_channel=2, upus=((0,0),(0,1))),
     dict(name='l1_indirect_medm', upt=1, prefix='upt1_', schedule='medm_forward4_tail', frame=4,
          credits=6, return_delay=8, new_channel=13, address_channel=12, token=True,
          repeat_null=True, record_gap=1, new_delay=7, upus=((1,1),(1,4),(1,5),(1,6))),
 )
 
 FORWARD5_IMPLEMENTATIONS = (
-    dict(REDUCED_IMPLEMENTATIONS[0], schedule='heavy_forward5', frame=5),
+    dict(name='l1_indirect_heavy', upt=0, prefix='', schedule='heavy_forward5', frame=5,
+         new_channel=1, address_channel=0, upus=((0,0),(0,1),(0,3),(0,4))),
     dict(REDUCED_IMPLEMENTATIONS[1], schedule='medm_forward4'),
 )
 
 FORWARD4_IMPLEMENTATIONS = (
-    REDUCED_IMPLEMENTATIONS[0],
+    dict(name='l1_indirect_heavy', upt=0, prefix='', schedule='heavy_forward4', frame=4,
+         new_channel=1, address_channel=0, upus=((0,0),(0,1),(0,3),(0,4))),
     dict(REDUCED_IMPLEMENTATIONS[1], schedule='medm_forward4'),
 )
 
@@ -1227,8 +1230,117 @@ def check_medm_forward_logs(folder, implementation):
                 evidence='原始C、本次镜像、实际RAM返回/CP分派/完整源端接受及固定写路由回放；非实体硬件或内部FIFO退休证明')
 
 
+def check_heavy_2h4_logs(folder, implementation):
+    """双核 Heavy（UPT0.UPU0/1，2 ALU，II=4）业务与性能检查；对标独立 C 参考。"""
+    configure(implementation)
+    initial = [_legacy_read_bank(folder, bank) for bank in range(16)]
+    n_word, flag, input_base, trace_base = initial[3][:4]
+    n = n_word - (1 << 32) if n_word & (1 << 31) else n_word
+    require(n <= 1024 and flag in (0, 1), 'N或NULL标记超出既有驻留参数约定')
+    count, nonempty = max(n, 0), bool(flag)
+    expected, q = {1: [], 2: []}, None
+    for line in _legacy_c_reference(folder, n, nonempty, initial):
+        item = line.split()
+        if item[0] == 'Q':
+            q = int(item[1])
+        else:
+            expected[1 if item[0] == 'B' else 2].append(int(item[2], 16))
+    require(q is not None and len(expected[1]) == len(expected[2]) == 1024,
+            '独立C完整参考缺项')
+    output = folder / 'run/out'
+    streams, ends = {}, []
+    for channel in range(38):
+        end, events = load_stream(output / f'dsw_di{channel}.log')
+        streams[channel] = events
+        ends.append(end)
+    require(len(set(ends)) == 1, 'Heavy各数据日志观察尾部不同')
+    end = ends[0]
+    uctl = load_instructions(output / 'uctl_inst.log', folder / 'run/in/uctl_iram_init.hex')
+    dsw = load_instructions(output / 'dsw_inst.log', folder / 'run/in/dsw_iram_init.hex')
+    heavy = {unit: load_heavy_instructions(output / f'upu{unit}_inst.log',
+             folder / f'run/in/upu{unit}_cp_iram_init.hex',
+             folder / f'run/in/upu{unit}_dp_iram_init.hex') for unit in (0, 1)}
+    require(all(events[-1][0] == end for events in [uctl, dsw, *heavy.values()]),
+            'Heavy控制与数据观察尾部不同')
+    finish = [c for c, _, instruction in uctl
+              if instruction >> 63 == 0 and (instruction >> 37) & 31 == 15]
+    require(len(finish) == 1, 'UCTL缺少唯一正常结束指令')
+    simulation = read_simulation_log(folder)
+    require('>> Simulation End' in simulation and '$finish' in simulation
+            and not re.search(r'(?i)%Error|\bFATAL\b|\bAssertion failed\b', simulation),
+            '本次模型未正常结束')
+    errors = []
+
+    def check(ok, message):
+        if not ok:
+            errors.append(message)
+
+    mwa_stream, mwd_stream = streams[2], streams[3]
+    check([c for c, _ in mwa_stream] == [c for c, _ in mwd_stream], 'H1写地址/写数据未同拍配对')
+    replay = [bank.copy() for bank in initial]
+    writes, trace_writes, returned = [], [], {}
+    for (cycle, addr), (_, val) in zip(mwa_stream, mwd_stream):
+        if addr in (0x2008, 0x2009):
+            returned[addr] = (cycle, val)
+            replay[3][addr & 1023] = val
+        elif (addr >> 10) & 0xffff == 2:
+            off = addr & 1023
+            replay[1][off] = val
+            writes.append((cycle, off, val))
+        elif (addr >> 10) & 0xffff == 4:
+            off = addr & 1023
+            replay[2][off] = val
+            trace_writes.append((cycle, off, val))
+        else:
+            check(False, f'C{cycle} 出现未预期写地址 0x{addr:08x}')
+
+    check(replay[1] == expected[1], 'MB1完整桶结果与独立C不一致')
+    check(replay[2] == expected[2], 'MB2完整记录结果或NULL保护与独立C不一致')
+    check(replay[0] == initial[0] and replay[3][:8] == initial[3][:8]
+          and replay[3][10:] == initial[3][10:] and replay[4:] == initial[4:],
+          '输入、参数或保护区被修改')
+    check(0x2008 in returned and returned[0x2008][1] == q,
+          f'返回值Q错误：got={returned.get(0x2008)} ref={q}')
+    check(0x2009 in returned and returned[0x2009][1] == 1,
+          f'DONE字错误：got={returned.get(0x2009)}')
+    allowed = {0, 1, 2, 3, 20, 23}
+    check(all(not events for ch, events in streams.items() if ch not in allowed),
+          '未声明通路出现额外有效数据')
+    for destination, channel in ((26, 0), (35, 1), (33, 2), (34, 3)):
+        path = output / f'dsw_do{destination}.log'
+        if path.is_file():
+            _, events = load_stream(path)
+            check(events == streams[channel], f'UDM端口通路DO{destination}接受与源端不一致')
+    done = returned[0x2009][0] if 0x2009 in returned else None
+    if done is not None:
+        check(all(not any(c > done for c, _ in events) for events in streams.values()),
+              'DONE后仍有数据运输或业务事务')
+    compared = expected[1][:count] + (expected[2][:q] if nonempty else []) + [q]
+    got = replay[1][:count] + (replay[2][:q] if nonempty else []) + [replay[3][8]]
+    matches = sum(left == right for left, right in zip(compared, got))
+    functional = not errors
+    duration = done - uctl[0][0] + 1 if done is not None else None
+    return dict(name=implementation['name'], upt=0,
+                status='PASS' if functional else 'FAIL',
+                functional_status='PASS' if functional else 'FAIL',
+                performance_status='PASS' if functional else 'FAIL',
+                errors=errors, performance_errors=[],
+                n=n, updates=q, write_values_nonempty=nonempty,
+                upu_count=2, upus=implementation['upus'], bit_match=matches,
+                bit_mismatch=len(compared) - matches,
+                comparison_scope=f'{count}项业务桶、{q if nonempty else 0}项有效记录及Q；完整写对/保护区/DONE另查',
+                start_cycle=uctl[0][0], done_cycle=done, last_observed_cycle=end,
+                e2e_delay=duration, e2e_throughput=duration / count if duration is not None and count else None,
+                net_throughput=(writes[-1][0] - writes[0][0]) / (len(writes) - 1) if len(writes) > 1 else None,
+                bucket_writes_accepted=writes, trace_writes_accepted=trace_writes,
+                deployment=implementation['schedule'],
+                evidence='独立C参考、本次双核Heavy镜像、DSW写对回放及路由一致性检查')
+
+
 def check_reduced_logs(folder, implementation):
-    """四核通路；独立C、源镜像和逐项业务判据沿用l1，协议差异由部署描述给出。"""
+    """四核/双核通路；独立C、源镜像和逐项业务判据沿用l1，协议差异由部署描述给出。"""
+    if implementation['schedule'] == 'heavy_2h4':
+        return check_heavy_2h4_logs(folder, implementation)
     if implementation['schedule'] in ('heavy_forward5', 'heavy_forward4'):
         return check_heavy_forward_logs(folder, implementation)
     if implementation['schedule'] in ('medm_forward4', 'medm_forward4_tail'):
@@ -1424,13 +1536,21 @@ def print_result(result):
     print(f"bit_mismatch  : {metric(result.get('bit_mismatch'))}")
     for error in result.get('errors', []):
         print('ERROR: ' + error)
-    print(f"RESULT: {result['status']}")
+    print(f"CHANNEL_RESULT: {result['status']}")
+    unique_upus = set(result.get('upus') or ())
+    heavy_count = sum(1 for _, core in unique_upus if 0 <= core < 4)
+    medm_count = sum(1 for _, core in unique_upus if 4 <= core < 8)
+    alu_count = heavy_count + 2 * medm_count if unique_upus else result['upu_count']
+    net_val = result.get('net_throughput')
+    per_alu_val = net_val * alu_count if isinstance(net_val, (int, float)) and alu_count > 0 else None
     print(f"=== PERFORMANCE ({performance_name}) ===")
-    print(f"upu count      : {result['upu_count']}")
+    print("dtype          : uint32")
+    print(f"alu count      : {alu_count} ({heavy_count} Heavy + {medm_count} Medm; {result['upu_count']} UPU cores)")
     print(f"input num      : {metric(max(result['n'], 0) if 'n' in result else None)}")
     print(f"e2e delay      : {metric(result.get('e2e_delay'))} cycles (UCTL首指令至DSW接受DONE写对)")
     print(f"e2e throughput : {metric(result.get('e2e_throughput'))} cyc/input")
-    print(f"net throughput : {metric(result.get('net_throughput'))} cyc/update (有效桶写对接受平均间隔)")
+    print(f"net throughput : {metric(net_val)} cyc/update (有效桶写对接受平均间隔)")
+    print(f"per-alu ii     : {metric(per_alu_val)} alu*cyc/update")
 
 
 def main():

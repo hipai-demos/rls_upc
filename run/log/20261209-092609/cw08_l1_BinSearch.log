@@ -1,0 +1,54 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw08_l1_BinSearch
+
+@ 2. compiling sw 
+cp ./app/cw08_l1_BinSearch/cw08_l1_BinSearch.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw08_l1_BinSearch/ref_out.hex ./run/out/ref_out.hex
+./app/cw08_l1_BinSearch/cw08_l1_BinSearch_check.py
+DSW=15/1024 UCTL=27/1024 timer_start=C23 SIMEND=C465
+UPU0 CP=93/1024 DP=41/1024 CP_targets=[2, 32, 48, 73, 78, 82, 88, 92] max_DP_target=40
+UPU2 CP=24/1024 DP=7/1024 CP_targets=[2] max_DP_target=6
+q=0 key=5 key_MRA=C47 mids=[7] probe_MRA=[70] pair=C84 commit=C85 result=7
+q=1 key=13 key_MRA=C92 mids=[7, 11] probe_MRA=[115, 140] pair=C154 commit=C155 result=11
+q=2 key=8 key_MRA=C162 mids=[7, 11, 9, 8] probe_MRA=[185, 210, 235, 260] pair=C283 commit=C284 result=-1
+q=3 key=2000 key_MRA=C291 mids=[7, 11, 13, 14, 15] probe_MRA=[314, 339, 364, 389, 414] pair=C437 commit=C438 result=-1
+UPU0 DONE_write=C440 local_status_from=C441
+UPU2 DONE_write=C440 local_status_from=C441
+READY=4/4 delta=1 paired_DI=READY+5; local DONE=2/2; UCTL SIMEND=1
+n=16 input_reads=17 probes=12 MWA=MWD=4 extra_beats=0 missing_beats=0
+first_MRA=C28 last_commit=C438 e2e=410 probe_II=25 II_bound=18 intervals=8
+=== PERFORMANCE (UPT0) ===
+dtype          : int32
+alu count      : 2 (2 Heavy + 0 Medm; 2 UPU cores)
+input num      : 4
+net throughput : 25 cyc/result
+per-alu ii     : 50 alu*cyc/result
+e2e delay      : 410 cyc
+e2e throughput : 102.5 cyc/input
+=== SUMMARY ===
+bit_match       : 4
+bit_mismatch    : 0
+RESULT          : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 2.5s  ; 5-check result: 0.1s  total: 2.7s
+check result: PASS
+

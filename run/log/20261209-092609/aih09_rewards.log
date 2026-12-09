@@ -1,0 +1,90 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih09_rewards
+
+@ 2. compiling sw 
+cp ./app/aih09_rewards/aih09_rewards.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp uasm_ref ah09_parameters.txt
+cp ./app/aih09_rewards/ref_out.hex ./run/out/ref_out.hex
+./app/aih09_rewards/ah09_rewards_check.py
+case artifacts : <rls_upc>/run/compiler-ai/aihot/ah09_rewards/20261209-093335-327411-public
+ah09_rewards：FP32 GRPO Rewards，单组64项；Heavy/UPT0与Medm/UPT1独立完整计算
+root           : <rls_upc>/run/compiler-ai/aihot/ah09_rewards/20261209-093335-327411-public
+reference      : cmodel
+写入端点       : 本UPT实际UDM写路由 + MWA/MWD有效/就绪同拍接受
+input num含义  : 每套64个原始scores，三遍读取不重复计入工作量
+
+=== cmodel vs UPU (Heavy / UPT0) ===
+bit_match      : 64
+bit_mismatch   : 0
+extra_beats    : 0
+missing_beats  : 0
+output intervals: [1] cyc/result
+UPU vs C bits  : 64 differences
+
+=== PERFORMANCE (Heavy / UPT0) ===
+dtype          : fp32
+alu count      : 5 (3 Heavy + 1 Medm; 4 UPU cores)
+核型与分工     : 3 Heavy + 1 Medm，统计核分时复用，包含读写地址核
+input num      : 64
+net throughput : 1 cyc/result (最终业务写数据流)
+per-alu ii     : 5 alu*cyc/result
+e2e start      : cyc=0 (本UPT UCTL复位后的第一条指令)
+e2e end        : cyc=1302 (最后业务写事务接受)
+e2e delay      : 1302 cycles
+e2e throughput : 20.34 cyc/input
+CHANNEL_RESULT : PASS
+
+=== cmodel vs UPU (Medm / UPT1) ===
+bit_match      : 64
+bit_mismatch   : 0
+extra_beats    : 0
+missing_beats  : 0
+output intervals: [1] cyc/result
+UPU vs C bits  : 64 differences
+
+=== PERFORMANCE (Medm / UPT1) ===
+dtype          : fp32
+alu count      : 6 (0 Heavy + 3 Medm; 3 UPU cores)
+核型与分工     : 3 Medm，包含统计、标量和读写地址计算
+input num      : 64
+net throughput : 1 cyc/result (最终业务写数据流)
+per-alu ii     : 6 alu*cyc/result
+e2e start      : cyc=0 (本UPT UCTL复位后的第一条指令)
+e2e end        : cyc=1157 (最后业务写事务接受)
+e2e delay      : 1157 cycles
+e2e throughput : 18.08 cyc/input
+CHANNEL_RESULT : PASS
+
+=== NUMERICAL (cmodel / standard C) ===
+model vs C bits: 64 differences
+max abs error  : 2.62260437e-06
+
+=== SUMMARY ===
+bit_match     : 128
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 7.3s  ; 5-check result: 0.5s  total: 7.9s
+check result: PASS
+

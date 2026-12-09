@@ -1,0 +1,9 @@
+run/log/
+run/out/
+run/in/
+run/compiler-ai/
+**/__pycache__/
+*.pyc
+**/bitmatch.txt
+app/*/check_report.md
+check_report.txt

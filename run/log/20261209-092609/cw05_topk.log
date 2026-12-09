@@ -1,0 +1,52 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw05_topk
+
+@ 2. compiling sw 
+cp ./app/cw05_topk/cw05_topk.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw05_topk/ref_out.hex ./run/out/ref_out.hex
+./app/cw05_topk/cw05_topk_check.py
+clean C: 8 index/value pairs, 2 frames
+uctl IRAM=38/1024 targets=[]
+dsw IRAM=15/1024 targets=[]
+upu4 IRAM=252/1024 targets=[3, 36, 101, 107, 117, 133, 140, 221, 225, 227, 228]
+upu5 IRAM=142/1024 targets=[3, 54, 63, 86, 89, 91, 93, 115, 117, 119, 121, 122, 124]
+upu6 IRAM=460/1024 targets=[9, 66, 67, 92, 100, 133, 140, 144, 154, 163, 190, 199, 201, 202, 209, 211, 220, 229, 241, 247, 253, 267, 276, 279, 300, 303, 341, 351, 364, 387, 396, 414, 426, 438, 448, 458]
+upu7 IRAM=149/1024 targets=[3, 35, 60, 81, 86, 105, 114, 117, 119]
+frame=0 n=10 k=4 method=0 first_MRA=169 last_business_commit=901 E2E=732
+frame=1 n=10 k=4 method=1 first_MRA=989 last_business_commit=2585 E2E=1596 down_gap=48..48 root_gap=109..207 stream_gaps=1..1
+=== PERFORMANCE (UPT0) ===
+dtype          : int32
+alu count      : 8 (0 Heavy + 4 Medm; 4 UPU cores)
+input num      : 10
+net throughput : 7 cyc/result
+per-alu ii     : 56 alu*cyc/result
+e2e delay      : 732 cyc
+e2e throughput : 73.2 cyc/input
+=== SUMMARY ===
+bit_match      : 16
+bit_mismatch   : 0
+RESULT         : PASS
+DETAIL         : (16 exact output words, 66 total writes, extra_beats=0 missing_beats=0)
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 13.2s  ; 5-check result: 0.2s  total: 13.4s
+check result: PASS
+

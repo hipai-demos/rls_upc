@@ -1,0 +1,58 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw04_l1_clip0_1
+
+@ 2. compiling sw 
+cp ./app/cw04_l1_clip0_1/cw04_l1_clip0_1.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw04_l1_clip0_1/ref_out.hex ./run/out/ref_out.hex
+./app/cw04_l1_clip0_1/cw04_l1_clip0_1_check.py
+UCTL IRAM=27/1024 SIMEND=C305
+DSW IRAM=15/1024 static_routes={26: 0, 0: 20, 2: 1, 4: 3, 27: 4, 28: 5}
+upu0 CP_IRAM=65/1024 DP_IRAM=15/1024 CNT0=[(22, 47), (27, 13), (22, 46), (27, 13), (47, 12), (57, 13), (62, 13)]
+upu1 CP_IRAM=43/1024 DP_IRAM=5/1024 CNT0=[(33, 14), (22, 64), (22, 63), (22, 1), (22, 17)]
+upu2 CP_IRAM=43/1024 DP_IRAM=11/1024 CNT0=[(33, 22), (22, 64), (22, 63), (22, 1), (22, 17)]
+FP32 clean C vs cmodel: 145/145 exact, max_ulp=0 max_abs=0
+last_commit=281 last_park=C279 SIMEND=C305
+group=0 n=64 first_MRA=32 last_MRA=95 first_pair=73 last_pair=136 last_commit=137 e2e=105 read_gaps=[1] write_gaps=[1] intervals=63 skew=41
+group=1 n=63 first_MRA=117 last_MRA=179 first_pair=158 last_pair=220 last_commit=221 e2e=104 read_gaps=[1] write_gaps=[1] intervals=62 skew=41
+group=2 n=1 first_MRA=201 last_MRA=201 first_pair=242 last_pair=242 last_commit=243 e2e=42 read_gaps=[] write_gaps=[] intervals=0 skew=41
+group=3 n=0 reads=0 writes=0
+group=4 n=17 first_MRA=223 last_MRA=239 first_pair=264 last_pair=280 last_commit=281 e2e=58 read_gaps=[1] write_gaps=[1] intervals=16 skew=41
+whole first_MRA=32 last_commit=281 e2e=249
+write_bitmatch=145/145 extra_beats=0 missing_beats=0 stalled_business_beats=0 SIMEND=1
+=== PERFORMANCE (Heavy / UPT0, N=64) ===
+dtype           : fp32
+core            : Heavy/UPT0
+alu count       : 3 (3 Heavy: H0 lower clamp, H1 upper threshold, H2 restore and write)
+input num       : 64
+net throughput  : 1 cyc/result
+per-alu ii      : 3 alu*cyc/result
+ii bound        : 1 cyc/result
+e2e delay       : 105 cyc (first MRA to last MB2 commit)
+e2e throughput  : 1.641 cyc/input
+=== SUMMARY ===
+bit_match       : 145
+bit_mismatch    : 0
+RESULT          : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 1.7s  ; 5-check result: 0.1s  total: 1.9s
+check result: PASS
+

@@ -1,0 +1,121 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw28_ReedSolomon_encode
+
+@ 2. compiling sw 
+cp ./app/cw28_ReedSolomon_encode/cw28_ReedSolomon_encode.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw28_ReedSolomon_encode/ref_out.hex ./run/out/ref_out.hex
+./app/cw28_ReedSolomon_encode/cw28_ReedSolomon_encode_check.py
+uctl IRAM=35/1024 direct_targets=[] relative_targets=[]
+dsw IRAM=21/1024 direct_targets=[] relative_targets=[]
+upu4_cp IRAM=153/1024 direct_targets=[37, 44, 60, 114, 121, 137, 149] relative_targets=[]
+upu5_cp IRAM=153/1024 direct_targets=[37, 44, 60, 114, 121, 137, 149] relative_targets=[]
+upu6_cp IRAM=153/1024 direct_targets=[37, 44, 60, 114, 121, 137, 149] relative_targets=[]
+upu7_cp IRAM=153/1024 direct_targets=[37, 44, 60, 114, 121, 137, 149] relative_targets=[]
+Verified CNT0 branches, frame overlap and N=0 gates
+frame job=0 index=0 first_MRA=C60 last_MRA=C70 sys_pair=C67..C77 parity_pair=C86..C89 last_commit=C90 e2e=30
+job=0 n=1 first_MRA=C60 last_commit=C90 T=30 T/(11*n)=2.727273
+job=1 n=0 business reads=0 table reads=0 writes=0
+frame job=2 index=0 first_MRA=C129 last_MRA=C139 sys_pair=C136..C146 parity_pair=C155..C158 last_commit=C159 e2e=30
+frame job=2 index=1 first_MRA=C152 last_MRA=C162 sys_pair=C159..C169 parity_pair=C178..C181 last_commit=C182 e2e=30
+frame job=2 index=2 first_MRA=C175 last_MRA=C185 sys_pair=C182..C192 parity_pair=C201..C204 last_commit=C205 e2e=30
+frame job=2 index=3 first_MRA=C198 last_MRA=C208 sys_pair=C205..C215 parity_pair=C224..C227 last_commit=C228 e2e=30
+frame job=2 index=4 first_MRA=C221 last_MRA=C231 sys_pair=C228..C238 parity_pair=C247..C250 last_commit=C251 e2e=30
+frame job=2 index=5 first_MRA=C244 last_MRA=C254 sys_pair=C251..C261 parity_pair=C270..C273 last_commit=C274 e2e=30
+frame job=2 index=6 first_MRA=C267 last_MRA=C277 sys_pair=C274..C284 parity_pair=C293..C296 last_commit=C297 e2e=30
+frame job=2 index=7 first_MRA=C290 last_MRA=C300 sys_pair=C297..C307 parity_pair=C316..C319 last_commit=C320 e2e=30
+frame job=2 index=8 first_MRA=C313 last_MRA=C323 sys_pair=C320..C330 parity_pair=C339..C342 last_commit=C343 e2e=30
+frame job=2 index=9 first_MRA=C336 last_MRA=C346 sys_pair=C343..C353 parity_pair=C362..C365 last_commit=C366 e2e=30
+frame job=2 index=10 first_MRA=C359 last_MRA=C369 sys_pair=C366..C376 parity_pair=C385..C388 last_commit=C389 e2e=30
+frame job=2 index=11 first_MRA=C382 last_MRA=C392 sys_pair=C389..C399 parity_pair=C408..C411 last_commit=C412 e2e=30
+frame job=2 index=12 first_MRA=C405 last_MRA=C415 sys_pair=C412..C422 parity_pair=C431..C434 last_commit=C435 e2e=30
+frame job=2 index=13 first_MRA=C428 last_MRA=C438 sys_pair=C435..C445 parity_pair=C454..C457 last_commit=C458 e2e=30
+frame job=2 index=14 first_MRA=C451 last_MRA=C461 sys_pair=C458..C468 parity_pair=C477..C480 last_commit=C481 e2e=30
+frame job=2 index=15 first_MRA=C474 last_MRA=C484 sys_pair=C481..C491 parity_pair=C500..C503 last_commit=C504 e2e=30
+frame job=2 index=16 first_MRA=C497 last_MRA=C507 sys_pair=C504..C514 parity_pair=C523..C526 last_commit=C527 e2e=30
+frame job=2 index=17 first_MRA=C520 last_MRA=C530 sys_pair=C527..C537 parity_pair=C546..C549 last_commit=C550 e2e=30
+frame job=2 index=18 first_MRA=C543 last_MRA=C553 sys_pair=C550..C560 parity_pair=C569..C572 last_commit=C573 e2e=30
+frame job=2 index=19 first_MRA=C566 last_MRA=C576 sys_pair=C573..C583 parity_pair=C592..C595 last_commit=C596 e2e=30
+frame job=2 index=20 first_MRA=C589 last_MRA=C599 sys_pair=C596..C606 parity_pair=C615..C618 last_commit=C619 e2e=30
+frame job=2 index=21 first_MRA=C612 last_MRA=C622 sys_pair=C619..C629 parity_pair=C638..C641 last_commit=C642 e2e=30
+frame job=2 index=22 first_MRA=C635 last_MRA=C645 sys_pair=C642..C652 parity_pair=C661..C664 last_commit=C665 e2e=30
+frame job=2 index=23 first_MRA=C658 last_MRA=C668 sys_pair=C665..C675 parity_pair=C684..C687 last_commit=C688 e2e=30
+frame job=2 index=24 first_MRA=C681 last_MRA=C691 sys_pair=C688..C698 parity_pair=C707..C710 last_commit=C711 e2e=30
+frame job=2 index=25 first_MRA=C704 last_MRA=C714 sys_pair=C711..C721 parity_pair=C730..C733 last_commit=C734 e2e=30
+frame job=2 index=26 first_MRA=C727 last_MRA=C737 sys_pair=C734..C744 parity_pair=C753..C756 last_commit=C757 e2e=30
+frame job=2 index=27 first_MRA=C750 last_MRA=C760 sys_pair=C757..C767 parity_pair=C776..C779 last_commit=C780 e2e=30
+frame job=2 index=28 first_MRA=C773 last_MRA=C783 sys_pair=C780..C790 parity_pair=C799..C802 last_commit=C803 e2e=30
+frame job=2 index=29 first_MRA=C796 last_MRA=C806 sys_pair=C803..C813 parity_pair=C822..C825 last_commit=C826 e2e=30
+frame job=2 index=30 first_MRA=C819 last_MRA=C829 sys_pair=C826..C836 parity_pair=C845..C848 last_commit=C849 e2e=30
+frame job=2 index=31 first_MRA=C842 last_MRA=C852 sys_pair=C849..C859 parity_pair=C868..C871 last_commit=C872 e2e=30
+frame job=2 index=32 first_MRA=C865 last_MRA=C875 sys_pair=C872..C882 parity_pair=C891..C894 last_commit=C895 e2e=30
+frame job=2 index=33 first_MRA=C888 last_MRA=C898 sys_pair=C895..C905 parity_pair=C914..C917 last_commit=C918 e2e=30
+frame job=2 index=34 first_MRA=C911 last_MRA=C921 sys_pair=C918..C928 parity_pair=C937..C940 last_commit=C941 e2e=30
+frame job=2 index=35 first_MRA=C934 last_MRA=C944 sys_pair=C941..C951 parity_pair=C960..C963 last_commit=C964 e2e=30
+frame job=2 index=36 first_MRA=C957 last_MRA=C967 sys_pair=C964..C974 parity_pair=C983..C986 last_commit=C987 e2e=30
+frame job=2 index=37 first_MRA=C980 last_MRA=C990 sys_pair=C987..C997 parity_pair=C1006..C1009 last_commit=C1010 e2e=30
+frame job=2 index=38 first_MRA=C1003 last_MRA=C1013 sys_pair=C1010..C1020 parity_pair=C1029..C1032 last_commit=C1033 e2e=30
+frame job=2 index=39 first_MRA=C1026 last_MRA=C1036 sys_pair=C1033..C1043 parity_pair=C1052..C1055 last_commit=C1056 e2e=30
+frame job=2 index=40 first_MRA=C1049 last_MRA=C1059 sys_pair=C1056..C1066 parity_pair=C1075..C1078 last_commit=C1079 e2e=30
+frame job=2 index=41 first_MRA=C1072 last_MRA=C1082 sys_pair=C1079..C1089 parity_pair=C1098..C1101 last_commit=C1102 e2e=30
+frame job=2 index=42 first_MRA=C1095 last_MRA=C1105 sys_pair=C1102..C1112 parity_pair=C1121..C1124 last_commit=C1125 e2e=30
+frame job=2 index=43 first_MRA=C1118 last_MRA=C1128 sys_pair=C1125..C1135 parity_pair=C1144..C1147 last_commit=C1148 e2e=30
+frame job=2 index=44 first_MRA=C1141 last_MRA=C1151 sys_pair=C1148..C1158 parity_pair=C1167..C1170 last_commit=C1171 e2e=30
+frame job=2 index=45 first_MRA=C1164 last_MRA=C1174 sys_pair=C1171..C1181 parity_pair=C1190..C1193 last_commit=C1194 e2e=30
+frame job=2 index=46 first_MRA=C1187 last_MRA=C1197 sys_pair=C1194..C1204 parity_pair=C1213..C1216 last_commit=C1217 e2e=30
+frame job=2 index=47 first_MRA=C1210 last_MRA=C1220 sys_pair=C1217..C1227 parity_pair=C1236..C1239 last_commit=C1240 e2e=30
+frame job=2 index=48 first_MRA=C1233 last_MRA=C1243 sys_pair=C1240..C1250 parity_pair=C1259..C1262 last_commit=C1263 e2e=30
+frame job=2 index=49 first_MRA=C1256 last_MRA=C1266 sys_pair=C1263..C1273 parity_pair=C1282..C1285 last_commit=C1286 e2e=30
+frame job=2 index=50 first_MRA=C1279 last_MRA=C1289 sys_pair=C1286..C1296 parity_pair=C1305..C1308 last_commit=C1309 e2e=30
+frame job=2 index=51 first_MRA=C1302 last_MRA=C1312 sys_pair=C1309..C1319 parity_pair=C1328..C1331 last_commit=C1332 e2e=30
+frame job=2 index=52 first_MRA=C1325 last_MRA=C1335 sys_pair=C1332..C1342 parity_pair=C1351..C1354 last_commit=C1355 e2e=30
+frame job=2 index=53 first_MRA=C1348 last_MRA=C1358 sys_pair=C1355..C1365 parity_pair=C1374..C1377 last_commit=C1378 e2e=30
+frame job=2 index=54 first_MRA=C1371 last_MRA=C1381 sys_pair=C1378..C1388 parity_pair=C1397..C1400 last_commit=C1401 e2e=30
+frame job=2 index=55 first_MRA=C1394 last_MRA=C1404 sys_pair=C1401..C1411 parity_pair=C1420..C1423 last_commit=C1424 e2e=30
+frame job=2 index=56 first_MRA=C1417 last_MRA=C1427 sys_pair=C1424..C1434 parity_pair=C1443..C1446 last_commit=C1447 e2e=30
+frame job=2 index=57 first_MRA=C1440 last_MRA=C1450 sys_pair=C1447..C1457 parity_pair=C1466..C1469 last_commit=C1470 e2e=30
+frame job=2 index=58 first_MRA=C1463 last_MRA=C1473 sys_pair=C1470..C1480 parity_pair=C1489..C1492 last_commit=C1493 e2e=30
+frame job=2 index=59 first_MRA=C1486 last_MRA=C1496 sys_pair=C1493..C1503 parity_pair=C1512..C1515 last_commit=C1516 e2e=30
+frame job=2 index=60 first_MRA=C1509 last_MRA=C1519 sys_pair=C1516..C1526 parity_pair=C1535..C1538 last_commit=C1539 e2e=30
+frame job=2 index=61 first_MRA=C1532 last_MRA=C1542 sys_pair=C1539..C1549 parity_pair=C1558..C1561 last_commit=C1562 e2e=30
+frame job=2 index=62 first_MRA=C1555 last_MRA=C1565 sys_pair=C1562..C1572 parity_pair=C1581..C1584 last_commit=C1585 e2e=30
+frame job=2 index=63 first_MRA=C1578 last_MRA=C1588 sys_pair=C1585..C1595 parity_pair=C1604..C1607 last_commit=C1608 e2e=30
+frame job=2 index=64 first_MRA=C1601 last_MRA=C1611 sys_pair=C1608..C1618 parity_pair=C1627..C1630 last_commit=C1631 e2e=30
+frame job=2 index=65 first_MRA=C1624 last_MRA=C1634 sys_pair=C1631..C1641 parity_pair=C1650..C1653 last_commit=C1654 e2e=30
+job=2 n=66 first_MRA=C129 last_commit=C1654 T=1525 T/(11*n)=2.100551
+=== PERFORMANCE (UPT0) ===
+dtype          : uint8
+alu count      : 8 (0 Heavy + 4 Medm; 4 UPU cores)
+input num      : 11
+net throughput : 1 cyc/result (consecutive frame II=23 cyc/frame)
+per-alu ii     : 8 alu*cyc/result
+e2e delay      : 30 cyc (first original MRA to last SRAM commit, default 1 frame)
+e2e throughput : 2.727 cyc/input
+written_code_words=1005, 4 syndromes/frame=0
+extra_beats=0 missing_beats=0 stalled_business_beats=0 SIMEND=1 at C1679
+=== SUMMARY ===
+bit_match      : 1005
+bit_mismatch   : 0
+RESULT         : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 8.7s  ; 5-check result: 0.2s  total: 9.0s
+check result: PASS
+

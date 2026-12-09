@@ -1,0 +1,55 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih30_engram
+
+@ 2. compiling sw 
+cp ./app/aih30_engram/aih30_engram.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+ensure_uasm_side: no side files in this release for aih30_engram
+cp ./app/aih30_engram/ref_out.hex ./run/out/ref_out.hex
+./app/aih30_engram/ah30_engram_check.py
+=================================== 
+case: aih30_engram
+root: <rls_upc>
+result: dsw_di1.log vs ref_out.hex: 3/3 matched, 3 observed
+=== SUMMARY ===
+input num      : 3
+output num     : 3
+compared words : 3
+bit_match     : 3
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+=================================== 
+=== PERFORMANCE (result) ===
+alu count      : 1 (1 Heavy + 0 Medm; 1 UPU cores)
+log            : <rls_upc>/run/out/dsw_di1.log (3 events)
+input num      : 3
+net throughput : 56 cyc/result
+per-alu ii     : 56 alu*cyc/result
+e2e start      : cyc=0
+e2e end        : cyc=179 (last=177 + 2)
+e2e delay      : 179 cycles
+e2e throughput : 59.67 cyc/input
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 7.7s  ; 5-check result: 0.1s  total: 7.9s
+check result: PASS
+

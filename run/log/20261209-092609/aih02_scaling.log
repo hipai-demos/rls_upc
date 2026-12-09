@@ -1,0 +1,88 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih02_scaling
+
+@ 2. compiling sw 
+cp ./app/aih02_scaling/aih02_scaling.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+synth ah02_parameters.txt
+cp ./app/aih02_scaling/ref_out.hex ./run/out/ref_out.hex
+./app/aih02_scaling/ah02_scaling_check.py
+case artifacts : /tmp/u2-hkt96gjj/20261209-093254-903059
+ah02_scaling：FP32 缩放，Heavy/Medm/Full 三套完整 UDM 写回
+root           : /tmp/u2-hkt96gjj/20261209-093254-903059
+运行方式       : 检查公共流程的本次装配与仿真产物
+reference      : cmodel；标准 C 误差单独报告
+
+=== PERFORMANCE (Heavy / UPT0) ===
+upu count      : 2
+核型与分工     : Heavy核心数据流，核数包含地址辅助核
+input num      : 64 (本例原始输入工作量)
+net throughput : 1 cyc/result
+统计口径       : 单路为相邻有效结果平均间隔；并行路为有效写数据窗拍数/完整结果数
+各路固定间隔   : 1
+e2e start      : 0 (UCTL 复位后首指令)
+e2e end        : 115 (最后一笔业务写地址/数据被接受)
+e2e delay      : 115 cycles
+e2e throughput : 1.797 cyc/input (delay / input num)
+bitmatch       : 64/64；PASS
+标准 C 位差异  : 0
+标准 C 最大误差: 0
+
+=== PERFORMANCE (Medm / UPT1) ===
+upu count      : 2
+核型与分工     : Medm核心数据流，核数包含地址辅助核
+input num      : 64 (本例原始输入工作量)
+net throughput : 1 cyc/result
+统计口径       : 单路为相邻有效结果平均间隔；并行路为有效写数据窗拍数/完整结果数
+各路固定间隔   : 1
+e2e start      : 0 (UCTL 复位后首指令)
+e2e end        : 98 (最后一笔业务写地址/数据被接受)
+e2e delay      : 98 cycles
+e2e throughput : 1.531 cyc/input (delay / input num)
+bitmatch       : 64/64；PASS
+标准 C 位差异  : 0
+标准 C 最大误差: 0
+
+=== PERFORMANCE (Full / UPT2) ===
+upu count      : 8
+核型与分工     : 4 Heavy + 4 Medm，4路计算/访存
+input num      : 64 (本例原始输入工作量)
+net throughput : 0.25 cyc/result
+统计口径       : 单路为相邻有效结果平均间隔；并行路为有效写数据窗拍数/完整结果数
+各路固定间隔   : 1, 1, 1, 1
+e2e start      : 0 (UCTL 复位后首指令)
+e2e end        : 48 (最后一笔业务写地址/数据被接受)
+e2e delay      : 48 cycles
+e2e throughput : 0.75 cyc/input (delay / input num)
+bitmatch       : 64/64；PASS
+标准 C 位差异  : 0
+标准 C 最大误差: 0
+
+=== SUMMARY ===
+bit_match     : 192
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 1.1s  ; 5-check result: 0.5s  total: 1.6s
+check result: PASS
+

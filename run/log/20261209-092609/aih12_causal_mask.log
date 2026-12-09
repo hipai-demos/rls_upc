@@ -1,0 +1,112 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih12_causal_mask
+
+@ 2. compiling sw 
+cp ./app/aih12_causal_mask/aih12_causal_mask.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+synth ah12_parameters.txt
+cp ./app/aih12_causal_mask/ref_out.hex ./run/out/ref_out.hex
+./app/aih12_causal_mask/ah12_causal_mask_check.py
+case artifacts : /tmp/u2-7vzc0fk2/20261209-093356-269636
+ah12_causal_mask：FP32 16x16因果掩码（Heavy / UPT0）
+root           : /tmp/u2-7vzc0fk2/20261209-093356-269636
+reference      : cmodel
+写入端点       : 业务写口地址/数据接受；不添加输出核验回读
+writeback      : True / {'output0/write_address': 256, 'output0/write_data': 256}
+
+=== cmodel vs UPU (Heavy / UPT0) ===
+ref : /tmp/u2-7vzc0fk2/20261209-093356-269636/run/out/cmodel.hex (256 words)
+log : /tmp/u2-7vzc0fk2/20261209-093356-269636/run/out/dsw_di2.log (256 vld=1 beats)
+compare_len : 256
+bit_match   : 256
+bit_mismatch: 0
+extra_beats : 0
+missing_beats: 0
+
+=== NUMERICAL (cmodel / standard C) ===
+model vs C bits: 0 differences
+UPU vs C bits  : 0 differences
+max abs error  : 0 (cmodel vs standard C)
+
+=== PERFORMANCE (Heavy / UPT0) ===
+upu count      : 2
+核型与分工     : 2 Heavy：双读写游标供址、整数位选择流水
+输入固定间隔   : [1] cyc/input；256项
+input num      : 256
+net throughput : 1 cyc/result (write-data DI)
+e2e start      : cyc=0 (uctl first inst after reset)
+e2e end        : cyc=299 (写源DI接受；UDM写接受晚1拍，last vld beat cyc=299)
+e2e delay      : 299 cycles
+e2e throughput : 1.168 cyc/input (e2e_delay / input_num)
+
+=== SUMMARY ===
+bit_match     : 256
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+subcheck      : PASS
+ah12_causal_mask：FP32 16x16因果掩码（Medm / UPT1）
+root           : /tmp/u2-7vzc0fk2/20261209-093356-269636
+reference      : cmodel
+写入端点       : 业务写口地址/数据接受；不添加输出核验回读
+writeback      : True / {'output0/write_address': 256, 'output0/write_data': 256}
+
+=== cmodel vs UPU (Medm / UPT1) ===
+ref : /tmp/u2-7vzc0fk2/20261209-093356-269636/run/out/cmodel.hex (256 words)
+log : /tmp/u2-7vzc0fk2/20261209-093356-269636/run/out/upt1_dsw_di11.log (256 vld=1 beats)
+compare_len : 256
+bit_match   : 256
+bit_mismatch: 0
+extra_beats : 0
+missing_beats: 0
+
+=== NUMERICAL (cmodel / standard C) ===
+model vs C bits: 0 differences
+UPU vs C bits  : 0 differences
+max abs error  : 0 (cmodel vs standard C)
+
+=== PERFORMANCE (Medm / UPT1) ===
+upu count      : 4
+核型与分工     : 1 Heavy供址 + 3 Medm位选择/写址
+输入固定间隔   : [1] cyc/input；256项
+input num      : 256
+net throughput : 1 cyc/result (write-data DI)
+e2e start      : cyc=0 (uctl first inst after reset)
+e2e end        : cyc=288 (写源DI接受；UDM写接受晚1拍，last vld beat cyc=288)
+e2e delay      : 288 cycles
+e2e throughput : 1.125 cyc/input (e2e_delay / input_num)
+
+=== SUMMARY ===
+bit_match     : 256
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+subcheck      : PASS
+=== SUMMARY ===
+bit_match     : 512
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 2.9s  ; 5-check result: 0.5s  total: 3.5s
+check result: PASS
+

@@ -1,0 +1,60 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih20_topk
+
+@ 2. compiling sw 
+cp ./app/aih20_topk/aih20_topk.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp uasm_ref ah20_parameters.txt
+cp ./app/aih20_topk/ref_out.hex ./run/out/ref_out.hex
+./app/aih20_topk/ah20_topk_check.py
+公共checker核对实际运行：<rls_upc>；本步骤不重新仿真。
+ah20_topk：FP32 16x16 TopK k=8
+root : <rls_upc>/run/compiler-ai/aihot/ah20_topk/20261209-093527-981340-public
+reference : cmodel
+
+=== NUMERICAL ===
+model vs C bits: 0 differences
+UPU vs C bits  : 0 differences
+max abs error : 0 (cmodel vs standard C)
+
+=== PERFORMANCE (Heavy + Medm / UPT0) ===
+dtype          : fp32
+alu count      : 12 (4 Heavy + 4 Medm; 8 UPU cores)
+input num      : 256 FP32 elements; 128 output pairs
+net throughput : 13.01 cyc/input (最终输出区间，按原始输入数归一化)
+per-alu ii     : 156.1 alu*cyc/input
+e2e start      : cyc=0 (UCTL first inst)
+e2e end        : cyc=4386 (last bank1 write accepted; source DI+1)
+e2e delay      : 4386 cycles
+e2e throughput : 17.13 cyc/input
+raw reads      : 256
+output writes  : 256
+
+=== SUMMARY ===
+bit_match     : 256
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 22.8s  ; 5-check result: 0.6s  total: 23.5s
+check result: PASS
+

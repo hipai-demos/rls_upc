@@ -1,0 +1,54 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw02_l1_times_table
+
+@ 2. compiling sw 
+cp ./app/cw02_l1_times_table/cw02_l1_times_table.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw02_l1_times_table/ref_out.hex ./run/out/ref_out.hex
+./app/cw02_l1_times_table/cw02_l1_times_table_check.py
+UCTL IRAM=52/1024 SIMEND=C1460
+DSW IRAM=57/1024 routing_windows=5
+M4 IRAM=300/1024 direct_targets=[3, 216, 221]
+group=0 n=9 products=45 first_MRA=265 MRD=267 first_pair=286 last_pair=330 last_commit=331 e2e=66 stream_II=1
+group=1 n=16 products=136 first_MRA=505 MRD=507 first_pair=526 last_pair=661 last_commit=662 e2e=157 stream_II=1
+group=2 n=1 products=1 first_MRA=745 MRD=747 first_pair=766 last_pair=766 last_commit=767 e2e=22 stream_II=NA
+group=3 n=0 first_MRA=985 MRD=987 product_writes=0
+group=4 n=-3 first_MRA=1225 MRD=1227 product_writes=0
+last_commit=767 M4_park=C1239 DSW_park=C1444 SIMEND=C1460 quiet_cycles=16
+write_bitmatch=182/182 descriptor_reads=5 extra_beats=0 missing_beats=0 SIMEND=1
+=== PERFORMANCE (n=9, 45 products / UPT0) ===
+dtype           : int32
+core            : Medm/UPT0
+alu count       : 2 (1 Medm core)
+input num       : 45 (products)
+net throughput  : 1 cyc/product (across rows)
+per-alu ii      : 2 alu*cyc/product
+ii bound        : 1 cyc/product
+e2e delay       : 66 cyc (first n MRA to last MB2 commit)
+e2e throughput  : 1.467 cyc/product
+=== SUMMARY ===
+bit_match       : 182
+bit_mismatch    : 0
+RESULT          : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 7.4s  ; 5-check result: 0.2s  total: 7.6s
+check result: PASS
+

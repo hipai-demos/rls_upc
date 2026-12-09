@@ -18,6 +18,8 @@
 """
 from __future__ import annotations
 import prog_hex
+from release_bitmatch import checker_report_path
+from release_bitmatch import load_commits as beats
 
 import atexit
 import argparse
@@ -79,22 +81,6 @@ def command(argv: list[str], cwd: Path, log: Path) -> None:
                                 timeout=900)
     if result.returncode:
         raise RuntimeError(f"命令失败，见 {log}")
-
-
-def beats(path: Path) -> list[tuple[int, int]]:
-    result = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        parts = line.split()
-        if not parts or parts[0].startswith("#"):
-            continue
-        if len(parts) != 4:
-            raise ValueError(f"无效输出行：{line}")
-        cycle, valid, data, ready = parts
-        if valid == "1":
-            if ready != "1":
-                raise ValueError("本用例验收需要连续就绪，出现反压")
-            result.append((int(cycle), int(data, 16)))
-    return result
 
 
 def quant_configuration(m, k, n, fx, fw, fdy, overlap=True):
@@ -545,61 +531,43 @@ def device_main():
     args = ap.parse_args()
     if sys.platform != "linux" or Path(sys.executable).resolve() != Path("/usr/bin/python3").resolve():
         ap.error("请在Ubuntu-26.04使用/usr/bin/python3")
-    if any(name != "WAVE_VCD_DISABLE" for name in args.defineHW):
-        ap.error("本例只绑定工作区upc_noVCD.vrl，不支持其他硬件宏配置")
     if args.run:
-        prog_dir = ROOT.parents[2] / "app" / "aihot" / "ah24_bp"
-        if prog_dir.is_dir() and str(prog_dir) not in sys.path:
-            sys.path.insert(0, str(prog_dir))
-        import ah24_bp_program as program
-        p = quant_configuration(args.m,args.k,args.n,args.fx,args.fw,args.fdy,not args.serial)
-        from zoneinfo import ZoneInfo
-        stamp = dt.datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y%m%d-%H%M%S-%f")
-        work = (args.run_dir or _scratch(stamp+("-serial" if args.serial else "-overlap"))).resolve()
-        work.mkdir(parents=True,exist_ok=False)
-        tensors = device_inputs(p,args.distribution,args.seed)
-        plan,images = (program.build_serial_bp(p) if args.serial else program.build_overlap_bp(p))
-        prepare_device(work,p,tensors,plan,program.emit_source(plan,images,public=True))
-        ref = quant_reference(args.c_model_root.resolve(),work,p,tensors)
-        if not all(ref["checks"].values()): raise ValueError("独立主机数值检查未通过")
-        print(f"RUN {work}",flush=True)
-        execute_device(work)
+        ap.error("use run_all.py -case aih24_bp to run the frozen image")
+    source = (args.root or args.run_dir or Path.cwd()).resolve()
+    plan_file = source/"run/out/ah24_plan.json"
+    if not plan_file.is_file() and args.root: plan_file = source/"plan.json"
+    plan = json.loads(plan_file.read_text(encoding="utf-8"))
+    p = plan["configuration"]
+    if p.get("profile") != "quantized_tpu_bp_v1": raise ValueError("本次产物不是参数化量化TPU BP")
+    derived=quant_configuration(*(p[key] for key in ("M","K","N","fx","fw","fdy")),p["overlap"])
+    if any(p.get(key)!=value for key,value in derived.items()): raise ValueError("装配参数派生量不一致")
+    images=[prog_hex.words(source, "udm", upt=0, index=i) for i in range(3)]
+    if any(len(image)!=1024 for image in images): raise ValueError("原始输入bank镜像不完整")
+    tensors = [image[:size] for image,size in zip(images,(p["M"]*p["K"],p["K"]*p["N"],p["M"]*p["N"]))]
+    if args.root:
+        work = source
+        ref = quant_reference(args.c_model_root.resolve(),work,p,tensors,
+                              existing_library=work/"quant_reference.so",save=False)
     else:
-        source = (args.root or args.run_dir or Path.cwd()).resolve()
-        plan_file = source/"run/out/ah24_plan.json"
-        if not plan_file.is_file() and args.root: plan_file = source/"plan.json"
-        plan = json.loads(plan_file.read_text(encoding="utf-8"))
-        p = plan["configuration"]
-        if p.get("profile") != "quantized_tpu_bp_v1": raise ValueError("本次产物不是参数化量化TPU BP")
-        derived=quant_configuration(*(p[key] for key in ("M","K","N","fx","fw","fdy")),p["overlap"])
-        if any(p.get(key)!=value for key,value in derived.items()): raise ValueError("装配参数派生量不一致")
-        images=[prog_hex.words(source, "udm", upt=0, index=i) for i in range(3)]
-        if any(len(image)!=1024 for image in images): raise ValueError("原始输入bank镜像不完整")
-        tensors = [image[:size] for image,size in zip(images,(p["M"]*p["K"],p["K"]*p["N"],p["M"]*p["N"]))]
-        if args.root:
+        log = Path(os.environ.get("PUT_CASE_LOG") or source/"run/out/run_sim.log")
+        console = log.read_text(encoding="utf-8")
+        if ">> Simulation End" not in console or "Reached max sim time" in console:
+            raise ValueError("公共模型未正常结束")
+        if args.run_dir:
             work = source
-            ref = quant_reference(args.c_model_root.resolve(),work,p,tensors,
-                                  existing_library=work/"quant_reference.so",save=False)
         else:
-            log = Path(os.environ.get("PUT_CASE_LOG") or source/"run/out/run_sim.log")
-            console = log.read_text(encoding="utf-8")
-            if ">> Simulation End" not in console or "Reached max sim time" in console:
-                raise ValueError("公共模型未正常结束")
-            if args.run_dir:
-                work = source
-            else:
-                from zoneinfo import ZoneInfo
-                stamp = dt.datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y%m%d-%H%M%S-%f")
-                work = (_scratch(stamp+"-public")).resolve()
-                (work/"run/in").mkdir(parents=True,exist_ok=False)
-                (work/"run/out").mkdir(parents=True,exist_ok=True)
-                for path in (source/"run/in").glob("*.hex"):
-                    shutil.copy2(path,work/"run/in"/path.name)
-                shutil.copy2(plan_file,work/"run/out/ah24_plan.json")
-                for name in [*(f"dsw_di{i}.log" for i in range(38)),"dsw_do48.log","dsw_do49.log","uctl_inst.log","dsw_inst.log"]:
-                    shutil.copy2(source/"run/out"/name,work/"run/out"/name)
-                shutil.copy2(log,work/"simulation.log")
-            ref = quant_reference(args.c_model_root.resolve(),work,p,tensors)
+            from zoneinfo import ZoneInfo
+            stamp = dt.datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y%m%d-%H%M%S-%f")
+            work = (_scratch(stamp+"-public")).resolve()
+            (work/"run/in").mkdir(parents=True,exist_ok=False)
+            (work/"run/out").mkdir(parents=True,exist_ok=True)
+            for path in (source/"run/in").glob("*.hex"):
+                shutil.copy2(path,work/"run/in"/path.name)
+            shutil.copy2(plan_file,work/"run/out/ah24_plan.json")
+            for name in [*(f"dsw_di{i}.log" for i in range(38)),"dsw_do48.log","dsw_do49.log","uctl_inst.log","dsw_inst.log"]:
+                shutil.copy2(source/"run/out"/name,work/"run/out"/name)
+            shutil.copy2(log,work/"simulation.log")
+        ref = quant_reference(args.c_model_root.resolve(),work,p,tensors)
     if not args.root:
         metadata = prog_hex.words(work, "udm", upt=0, index=3)[:8]
         if metadata != [p[key] for key in ("M","K","N","fx","fw","fdy")]+[int(p["overlap"]),0x42505431]:
@@ -621,7 +589,7 @@ def device_main():
                 cursor += 1
         text = "\n".join(rows)+"\n"
         (work/"bitmatch.txt").write_text(text,encoding="utf-8")
-        Path(__file__).with_name("bitmatch.txt").write_text(text,encoding="utf-8")
+        checker_report_path(Path(__file__).with_name("bitmatch.txt")).write_text(text,encoding="utf-8")
     return 0 if result["result"] == "PASS" else 1
 
 

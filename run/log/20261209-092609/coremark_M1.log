@@ -1,0 +1,68 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: coremark_M1
+
+@ 2. compiling sw 
+cp ./app/coremark_M1/coremark_M1.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+ensure_uasm_side: no side files in this release for coremark_M1
+cp ./app/coremark_M1/ref_out.hex ./run/out/ref_out.hex
+./app/coremark_M1/coremark_M1_check.py
+── counts ──
+  ref    : 256
+  res    : 256
+  match  : 256
+  mismatch: 0
+  rate   : 100.0%
+
+── head (first 5) ──
+  idx  ref          res          note
+  0    0xfffffffd   0xfffffffd   OK
+  1    0xfffffffe   0xfffffffe   OK
+  2    0x00000001   0x00000001   OK
+  3    0x00000004   0x00000004   OK
+  4    0x00000005   0x00000005   OK
+
+── tail (last 1) ──
+  ref[255]    = 0x00000069
+  res[255]    = 0x00000069
+
+input num      : 256
+=== SUMMARY ===
+bit_match     : 256
+bit_mismatch  : 0
+RESULT: PASS
+configured N    : 16 (L=256)
+cardinality     : MRA=256 MWA=256 MWD=256
+termination     : autonomous UCTL simulation end
+=== PERFORMANCE ===
+net throughput : 1 cyc/result
+e2e start      : cyc=0 (uctl first inst after reset)
+e2e end        : cyc=283 (last result cyc=281 + 2 udm)
+e2e delay      : 283 cycles
+e2e throughput : 1.105 cyc/input (e2e_delay / input_num)
+steady-state II : 1 cyc/result
+pipeline fill   : 9 cycles
+result window   : cycles 26..281
+request-to-last : 265 cycles
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 1.8s  ; 5-check result: 0.1s  total: 1.9s
+check result: PASS
+

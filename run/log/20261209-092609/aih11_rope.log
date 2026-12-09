@@ -1,0 +1,68 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih11_rope
+
+@ 2. compiling sw 
+cp ./app/aih11_rope/aih11_rope.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+synth ah11_parameters.txt
+cp ./app/aih11_rope/ref_out.hex ./run/out/ref_out.hex
+./app/aih11_rope/ah11_rope_check.py
+case artifacts : /tmp/u2-1ciqupq2/20261209-093352-758721
+ah11_rope：FP32 RoPE相邻维旋转（Heavy / UPT0）
+root           : /tmp/u2-1ciqupq2/20261209-093352-758721
+reference      : cmodel
+写入端点       : 业务写口地址/数据接受；不添加输出核验回读
+writeback      : True / {'output0/write_address': 1024, 'output0/write_data': 1024}
+
+=== cmodel vs UPU (Heavy / UPT0) ===
+ref : /tmp/u2-1ciqupq2/20261209-093352-758721/run/out/cmodel.hex (1024 words)
+log : /tmp/u2-1ciqupq2/20261209-093352-758721/run/out/dsw_di7.log (1024 vld=1 beats)
+compare_len : 1024
+bit_match   : 1024
+bit_mismatch: 0
+extra_beats : 0
+missing_beats: 0
+
+=== NUMERICAL (cmodel / standard C) ===
+model vs C bits: 0 differences
+UPU vs C bits  : 0 differences
+max abs error  : 0 (cmodel vs standard C)
+
+=== PERFORMANCE (Heavy / UPT0) ===
+upu count      : 4
+核型与分工     : 3 Heavy计算 + 1 Medm读址/写址，单数据流II=1
+input num      : 1024
+net throughput : 1 cyc/result (write-data DI)
+e2e start      : cyc=0 (uctl first inst after reset)
+e2e end        : cyc=1079 (写源DI接受；沿原口径，UDM写接受晚1拍)
+e2e delay      : 1079 cycles
+e2e throughput : 1.054 cyc/input (e2e_delay / input_num)
+
+=== SUMMARY ===
+bit_match     : 1024
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 6.6s  ; 5-check result: 0.5s  total: 7.2s
+check result: PASS
+

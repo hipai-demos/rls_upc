@@ -1,0 +1,51 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw37_NearestNeigh
+
+@ 2. compiling sw 
+cp ./app/cw37_NearestNeigh/cw37_NearestNeigh.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw37_NearestNeigh/ref_out.hex ./run/out/ref_out.hex
+./app/cw37_NearestNeigh/cw37_NearestNeigh_check.py
+clean C: 5 selected indices, 1 count words
+uctl IRAM=32/1024 targets=[]
+dsw IRAM=15/1024 targets=[]
+upu4 IRAM=406/1024 targets=[3, 35, 38, 55, 131, 135, 171, 201, 206, 253, 291, 292, 317, 319, 384]
+upu5 IRAM=402/1024 targets=[3, 35, 46, 137, 141, 145, 146, 162, 384]
+upu6 IRAM=396/1024 targets=[3, 144, 148, 384]
+upu7 IRAM=405/1024 targets=[3, 165, 202, 205, 207, 247, 250, 384]
+frame=0 n=19 k=5 first_MRA=168 count_commit=217 last_business_commit=1221 E2E=1053 last_scratch_commit=1224 rank_interval=171
+=== PERFORMANCE (UPT0) ===
+dtype          : int32
+alu count      : 8 (0 Heavy + 4 Medm; 4 UPU cores)
+input num      : 19
+net throughput : 4 cyc/result
+per-alu ii     : 32 alu*cyc/result
+e2e delay      : 1053 cyc
+e2e throughput : 55.42 cyc/input
+=== SUMMARY ===
+bit_match      : 6
+bit_mismatch   : 0
+RESULT         : PASS
+DETAIL         : (6 business words, 24 scratch writes, 256 independent SRAM reads, distance II=4, candidate II=5; 30 total writes)
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 6.5s  ; 5-check result: 0.2s  total: 6.7s
+check result: PASS
+

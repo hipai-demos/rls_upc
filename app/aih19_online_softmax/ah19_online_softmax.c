@@ -1,96 +1,58 @@
-#include <stdint.h>
+/* online_softmax — 按 chunk 维护 (m,l) 再统一归一。算法同 benchmark aihot/cpu/online_softmax.c。
+ * 修订 2026-11-02：最大值增大时同步重缩放旧输出，补充分块最大值递增检查。
+ */
+#include <float.h>
+#include <math.h>
 #include <stdio.h>
 
-/* 在线 softmax 的移位对齐版。chunk 间用右移 rescale，不用 exp/除法。
- * ALU_FEXPS / ALU_DIV 齐了再改回。
- */
-static int32_t w_shift(int32_t gap)
-{
-    if (gap <= 0)
-        return (int32_t)(1u << 16);
-    if (gap >= 16)
-        return 0;
-    return (int32_t)((1u << 16) >> gap);
-}
-
-static int norm_shift(int32_t sum)
-{
-    uint32_t v;
-    int s;
-
-    if (sum <= 1)
-        return 0;
-    v = (uint32_t)sum;
-    s = 0;
-    while (v > 1) {
-        v >>= 1;
-        s++;
+#define IMIN(a, b) ((a) < (b) ? (a) : (b))
+void online_softmax_fp32(const float* in, float* out, int cols, int chunk) {
+  float m = -FLT_MAX, l = 0.f;
+  int base, nc, i;
+  /* 块迭代间有依赖：前一块的 m/l/out -> 后一块；写 out 不覆盖后续输入。 */
+  for (base = 0; base < cols; base += chunk) {
+    nc = IMIN(chunk, cols - base);
+    float m_new = m;
+    /* 迭代间有依赖：第 i 次的 m_new -> 第 i+1 次最大值比较。 */
+    for (i = 0; i < nc; ++i) {
+      m_new = fmaxf(m_new, in[base + i]);
     }
-    if (s <= 16)
-        return 0;
-    return s - 16;
-}
-
-void online_softmax_i(const int32_t *in, int32_t *out, int cols, int chunk)
-{
-    int base, i, first = 1;
-    int32_t m = 0;
-    int32_t sum;
-    int sh;
-
-    for (base = 0; base < cols; base += chunk) {
-        int nc = chunk;
-        int32_t mx;
-        int32_t m_new;
-        int32_t d;
-        int j;
-
-        if (nc > cols - base)
-            nc = cols - base;
-        mx = in[base];
-        for (i = 1; i < nc; i++) {
-            if (in[base + i] > mx)
-                mx = in[base + i];
-        }
-        if (first) {
-            m_new = mx;
-            first = 0;
-            d = 0;
-        } else {
-            m_new = (mx > m) ? mx : m;
-            d = m_new - m;
-        }
-        if (d > 0) {
-            for (j = 0; j < base; j++) {
-                if (d >= 16)
-                    out[j] = 0;
-                else
-                    out[j] = out[j] >> d;
-            }
-        }
-        for (i = 0; i < nc; i++)
-            out[base + i] = w_shift(m_new - in[base + i]);
-        m = m_new;
+    {
+      /* 本块最大值循环完成 -> alpha -> 旧输出重缩放；新 exp 使用最终 m_new。 */
+      const float alpha = expf(m - m_new);
+      float tsum = 0.f;
+      /* 迭代间无依赖：只读共享的 alpha，分别改写 out[i]；与新块输出不重叠。 */
+      for (i = 0; i < base; ++i) {
+        out[i] *= alpha;
+      }
+      /* 迭代间有依赖：第 i 次的 tsum -> 第 i+1 次加法；分别写 out[base+i]。 */
+      for (i = 0; i < nc; ++i) {
+        const float e = expf(in[base + i] - m_new);
+        out[base + i] = e;
+        tsum += e;
+      }
+      /* 本块求和完成 -> 更新 m/l -> 下一块。 */
+      m = m_new;
+      l = alpha * l + tsum;
     }
-    sum = 0;
-    for (i = 0; i < cols; i++)
-        sum += out[i];
-    sh = norm_shift(sum);
-    for (i = 0; i < cols; i++)
-        out[i] = out[i] >> sh;
+  }
+  /* 所有块完成 -> 最终 l -> 归一化；本循环各 i 无迭代间依赖。 */
+  for (i = 0; i < cols; ++i) {
+    out[i] /= l;
+  }
 }
 
-int main(void)
-{
-    int32_t in[4] = {5, 3, 1, 0};
-    int32_t out[4];
-    int32_t expect[4] = {65536, 16384, 4096, 2048};
-
-    online_softmax_i(in, out, 4, 2);
-    if (out[0] != expect[0] || out[1] != expect[1] || out[2] != expect[2] || out[3] != expect[3]) {
-        printf("FAIL ah19_online_softmax %d %d %d %d\n", out[0], out[1], out[2], out[3]);
-        return 1;
-    }
-    printf("PASS ah19_online_softmax\n");
-    return 0;
+/* 修订 2026-11-02：统一FP32入口；main只准备数据并调用，独立验证不混入算子。 */
+/* 修订 2026-11-05：按用户确认缩小默认测试规模，算子计算顺序保持。 */
+#ifndef AIHOT_NO_MAIN
+int main(void) {
+  const int cols = 32, chunk = 8;
+  float x[cols], y[cols];
+  for (int i = 0; i < cols; ++i) {
+    x[i] = (float)i * 0.125f;
+  }
+  online_softmax_fp32(x, y, cols, chunk);
+  printf("online_softmax_fp32: cols=%d, chunk=%d, y[0]=%.9g\n", cols, chunk, y[0]);
+  return 0;
 }
+#endif

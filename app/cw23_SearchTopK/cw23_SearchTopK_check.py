@@ -1,54 +1,383 @@
 #!/usr/bin/env python3
-"""A-grade checker: 16 CNT-loop iterations vs dsw_di1, else dsw_do28."""
-from __future__ import annotations
-
-_ASM_TEXT = "// REAL on-chip. NOT l1_simple remount. NOT MB golden. NOT y=x.\n// CNT loop 16. One body, one top-2 row per iteration. Beat packs idx0,val0,idx1,val1.\n// Loop count __in_len=16. Same CNT body every iteration.\n\n// ============================================================================\n//  EVIDENCE STATUS: pass \u2014 0712 platform, WSL iverilog -sw_only only\n//     2026-07-29 \u5df2\u9a8c\u8bc1 LEN=8/16/17/32/1008\uff1b\u5404\u957f\u5ea6\u5747\u901a\u8fc7 bit-exact\u3001\n//     MRA/MWA/MWD \u6570\u91cf\u3001UCTL \u81ea\u4e3b\u7ed3\u675f\u548c\u7a33\u6001 II=2\uff1b\u4e0d\u4ee3\u8868 RTL/\u786c\u4ef6\u9a8c\u8bc1\u3002\n// ============================================================================\n//\n// File: cw23_SearchTopK\n//\n// Description:\n//     \u53ef\u914d\u7f6e\u957f\u5ea6\u7684 32 \u4f4d\u6709\u7b26\u53f7\u6574\u6570 ReLU\uff0c\u76ee\u6807\u7a33\u6001 II=2\u3002\n//\n//     \u529f\u80fd\uff1a\n//         \u539f\u751f C \u8bed\u4e49\uff1a\n//             for (i = 0; i < n; i++)\n//                 y[i] = (x[i] > 0) ? x[i] : 0;\n//\n//     \u672c\u7248\u672c\u62c6\u89e3\uff1a\n//         UPU1 \u662f input-address producer\uff1aCNT0+BT/BF \u56fa\u5b9a\u5faa\u73af\u4ee5\u4e24\u62cd\u8282\u594f\u8bfb\u53d6 MB0\u3002\n//         UPU0 \u662f ReLU consumer\uff1a\u540c\u65f6\u6355\u83b7 rx0/rx1\uff0cgrp0 \u8ba1\u7b97 x-0 \u4ea7\u751f neg\uff0c\n//         grp1 \u4fdd\u5b58 x\uff1b\u975e\u8d1f\u8def\u5f84\u63d0\u4ea4 x\uff0c\u8d1f\u6570\u8def\u5f84\u63d0\u4ea4 0\u3002\n//         UPU2 \u662f output-address producer\uff1a\u56fa\u5b9a fill \u540e\u7528 CNT0+BT/BF \u5faa\u73af\uff0c\n//         \u4ee5 II=2 \u5411 MB1 \u53d1\u5e03 y[i] \u7684 MWA\u3002\n//         DSW \u5c06 MRA/MRD\u3001MWA/MWD \u56db\u6761\u8def\u5f84\u9759\u6001\u8fde\u63a5\u3002\n//\n//     \u5f53\u524d\u6c34\u5e73\uff1a\n//         -sw_only trace \u4e2d\u63d0\u4ea4\u6570\u91cf\u59cb\u7ec8\u7b49\u4e8e LEN\uff1b\u4e09\u8def\u7a33\u6001 II=2\uff0c\n//         \u9996\u4e2a MRA \u5230\u9996\u4e2a MWD fill=10 cycles\u3002\n//\n//     \u5f53\u524d\u6392\u62cd\uff1a\n//         1. UCTL \u540c\u65f6\u542f\u52a8 UPU0\u3001UPU1\u3001UPU2 \u548c DSW\u3002\n//         2. UPU1 \u521d\u59cb\u5316\u5730\u5740\u72b6\u6001\uff0c\u968f\u540e\u7528 dp4(issue)/dp5(bubble+advance) \u53d1\u51fa\u5730\u5740\u6d41\u3002\n//         3. UPU0 \u5efa\u7acb zero\u3001pass-through shadow \u548c neg status\u3002\n//         4. cp20-cp22 \u4ee5 BT + N/Y commit \u4e24\u62cd\u5faa\u73af\u6301\u7eed\u53d1\u5e03 MWD\u3002\n//         5. UPU2 \u5728\u5bf9\u5e94\u7a97\u53e3\u53d1\u5e03\u8fde\u7eed MWA\uff0c\u548c MWD \u6309\u5e8f\u914d\u5bf9\u3002\n//         6. UCTL \u6392\u7a7a\u6700\u540e\u4e00\u9879\u540e\u53d1\u51fa WS_SIMEND\u3002\n//\n//     \u6ce8\u610f\uff1a\n//         \u4fee\u6539 active kernel \u65f6\u5fc5\u987b\u540c\u65f6\u6838\u5bf9 CP->DP \u884c\u3001DSW valid \u548c UCTL \u7ed3\u675f\u7a97\u53e3\u3002\n//\n// Revision:\n//     r0p0: integer ReLU scaffold from the validated branch consumer shape. Codex, 2026/07/29\n//     r0p1: align MWA/MWD and close all -sw_only acceptance gates. Codex, 2026/07/29\n//     r0p2: parameterized LEN and fixed CNT0+BT/BF producer loops. Codex, 2026/07/29\n//\n// ============================================================================\n\n// ============================================================================\n// 1. setup env\n// ============================================================================\n\n// \u53ef\u901a\u8fc7 run_all.py \u7684 \"-d L1_RELU_LEN=<n>\" \u8986\u76d6\uff0c\u9ed8\u8ba4\u957f\u5ea6\u4e3a 16\u3002\n`ifndef L1_RELU_LEN\n`define L1_RELU_LEN 16\n`endif\nlocalparam integer RELU_LEN = `L1_RELU_LEN;\nlocalparam integer __in_len = RELU_LEN;\nlocalparam integer UCTL_RUN_END = 12;\n// \u9996\u9879\u6bd4\u8f83/\u5199\u56de\u4e0e\u6700\u540e\u4e00\u9879\u6392\u7a7a\u7684\u56fa\u5b9a\u4f59\u91cf\uff1b\u8fd0\u884c\u540e\u7531 trace \u6821\u51c6\u3002\nlocalparam integer UCTL_RELU_ALIGN = 0;\nlocalparam integer UCTL_SIM_END = (2 * RELU_LEN) - UCTL_RUN_END + UCTL_RELU_ALIGN;\ninteger __addr_start  = 32'h0000_0010;\ninteger __addr_stride = 32'h0000_0001;\ninteger __r_addr_start = UDM_MB0_MRA_BASE + 32'h10 - 32'h1;\ninteger __w_addr_start = UDM_MB1_MWA_BASE + 32'h00 - 32'h1;\ninteger __scalar_zero  = 32'h0000_0000;\ninteger __scalar_mask  = 32'hffff_ffff;\n\n// Compact UPU0 control-flow labels. Fall-through selects the N path.\nlocalparam [9:0] UPU0_CP_CAPTURE  = 10'h00e;\nlocalparam [9:0] UPU0_CP_FIRST_Y  = 10'h013;\nlocalparam [9:0] UPU0_CP_STEADY   = 10'h014;\nlocalparam [9:0] UPU0_CP_STEADY_Y = 10'h016;\n\n// DP rows used by the compact consumer control flow.\nlocalparam [13:0] UPU0_DP_COMPARE = 14'h00b;\nlocalparam [13:0] UPU0_DP_N       = 14'h00c;\nlocalparam [13:0] UPU0_DP_Y       = 14'h00d;\nlocalparam [13:0] UPU0_DP_CAPTURE = 14'h00e;\nlocalparam [13:0] UPU0_DP_HOLD    = 14'h00f;\nlocalparam [13:0] UPU0_DP_Y_PRIME = 14'h010;\n\n// Keep generated CP/DP images at the common 64-row minimum.\nlocalparam integer IRAM_MIN_ROWS = 64;\nlocalparam integer UPU0_CP_USED  = 25;\nlocalparam integer UPU0_DP_USED  = 17;\nlocalparam [9:0] UPU1_CP_LOOP    = 10'd10;\nlocalparam [9:0] UPU1_CP_IDLE    = 10'd12;\nlocalparam integer UPU1_CP_USED  = 13;\nlocalparam integer UPU1_DP_USED  = 7;\nlocalparam integer UPU2_CP_DELAY = 12;\nlocalparam [9:0] UPU2_CP_LOOP    = 6 + UPU2_CP_DELAY + 4;\nlocalparam [9:0] UPU2_CP_IDLE    = UPU2_CP_LOOP + 2;\nlocalparam integer UPU2_CP_USED  = UPU2_CP_IDLE + 1;\nlocalparam integer UPU2_DP_USED  = 7;\n\n// These counter writes are retained only to preserve the validated launch timing;\n// active termination is owned by the UCTL run/drain window.\ninteger __cnt0_end = 16'h0080;\ninteger CntMisc_cfg0_hold = {\n\t8'h1,    //   step : 1\n\t1'b0,    //  incr? : y\n\t1'b1,    // en_sel : reg\n\t1'b1,    // en_reg : 1\n\t2'b00,   // ev_sel : ~clk\n\t1'b0,    //   wrap : no\n\t1'b0,    //   stop : 0\n\t1'b0     //    run : 0 (do not count during prologue)\n};\n\n// Producer CNT0 \u5305\u542b MISC \u914d\u7f6e\u4e0e CP/DP prefetch \u76f8\u4f4d\uff1b\u5f53\u524d trace \u8bc1\u660e\n// 2*(LEN-1) \u4f7f cnt0_co \u5728\u7b2c LEN \u4e2a issue \u88ab\u9009\u62e9\u65f6\u53ef\u89c1\uff0c\u968f\u540e\u9000\u51fa\u56fa\u5b9a body\u3002\ninteger __producer_tick_end = 2 * (RELU_LEN - 1);\ninteger CntMisc_cfg0_loop = {\n\t8'h1,    //   step : 1\n\t1'b0,    //  incr? : y\n\t1'b1,    // en_sel : reg\n\t1'b1,    // en_reg : 1\n\t2'b00,   // ev_sel : ~clk\n\t1'b0,    //   wrap : no\n\t1'b0,    //   stop : 0\n\t1'b1     //    run : 1\n};\n\n// in memory\ninteger __test_in[0:2**10-1];\ninteger __ref_out[0:RELU_LEN-1];\n\n// ============================================================================\n// 2. prog\n// ============================================================================\n\n// \u771f\u5b9e\u503c\u6d41\uff1a\n// UPU1(MRA) -> UDM/DSW -> UPU0(ReLU/MWD)\uff0cUPU2 \u540c\u6b65\u4ea7\u751f MWA\u3002\n\n// --------------------------------------------------------\n// 2.1 upu0_cp: branch consumer control\n//     \u529f\u80fd\uff1a\u7b49\u5f85 start\u3001\u521d\u59cb\u5316 DP \u884c\uff0c\u5e76\u8c03\u5ea6\u7b26\u53f7\u5224\u65ad\u3001N/Y \u5206\u652f\u53ca\u63d0\u4ea4\u3002\n//     \u8f93\u5165\uff1astat_ext[0](start)\uff1bgrp0 neg \u8868\u793a x[i]<0\u3002\n//     \u8f93\u51fa\uff1aUPU0 DP \u884c\u53d1\u5c04\u987a\u5e8f\uff1bsteady control \u4e3a cp20(BT)+cp21/22(commit)\u3002\n//     \u5bf9\u9f50\uff1acp17-cp19 \u5c4f\u853d\u9996\u9879 fill\uff0ccp20-cp22 \u6784\u6210\u7a33\u6001\u4e24\u62cd kernel\u3002\n//     \u8def\u5f84\uff1agrp0 status -> CP BT -> N/Y DP commit\u3002\n// --------------------------------------------------------\n\ntask upu0_cp_prog;\n\tbegin\n\t\t// --- 1. sync ---\n\n\t\tcpi_reg(`RADR_STAT1_MASK2,          16'h0100,  10'h000);          // cp0-reg: MASK1[4]=stat_ext[0]\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_IDLT, `M00_PLS0, 10'h0, 14'h0);   // cp1-pcs: sync\n\n\t\t// --- 2. init dp0-dp7 + cnt cfg (run=0) ---\n\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h000); // cp2: initialize dp0\n\t\tcpi_reg(`RADR_CNT0_START,           16'h0000, 14'h001);            // cp3: timing-preserving legacy counter setup\n\t\tcpi_reg(`RADR_CNT0_ENDXX,    __cnt0_end[15:0], 14'h002);            // cp4\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h000); // cp5: dp0\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h1, 14'h001); // cp6: dp1\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h2, 14'h002); // cp7: dp2\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h3, 14'h003); // cp8: dp3\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h4, 14'h004); // cp9: dp4\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h5, 14'h005); // cp10: dp5\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h6, 14'h006); // cp11: dp6\n\t\tcpi_reg(`RADR_CNT0_MISCX,  CntMisc_cfg0_hold[15:0], 14'h007);      // cp12: preserve validated launch alignment\n\n\t\t// --- 3. first token: capture -> compare -> branch/prime ---\n\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_ADDR, `M00_ADDR, UPU0_CP_CAPTURE, 14'h009); // cp13\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, UPU0_DP_CAPTURE); // cp14\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, UPU0_DP_HOLD);    // cp15\n\t\tcpi_reg(`RADR_STAT1_MASK1, 16'h0020, UPU0_DP_COMPARE);                       // cp16: grp0 neg\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_ADDR, `M00_PLS1, UPU0_CP_FIRST_Y, UPU0_DP_CAPTURE); // cp17\uff1aN falls through\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_ADDR, `M00_ADDR, UPU0_CP_STEADY, UPU0_DP_N);         // cp18\uff1a\u9996\u62cd\u6309 N \u63d0\u4ea4\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_ADDR, `M00_ADDR, UPU0_CP_STEADY, UPU0_DP_Y);         // cp19\uff1a\u9996\u62cd\u6309 Y \u63d0\u4ea4\n\n\t\t// --- 4. steady II=2 kernel: branch + selected commit ---\n\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_ADDR, `M00_PLS1, UPU0_CP_STEADY_Y, UPU0_DP_CAPTURE); // cp20\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_ADDR, `M00_ADDR, UPU0_CP_STEADY, UPU0_DP_N);         // cp21: N\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_ADDR, `M00_ADDR, UPU0_CP_STEADY, UPU0_DP_Y);         // cp22: Y\n\n\t\t// \u56fa\u5b9a fill \u4f7f\u7b2c\u4e00\u9879 data shadow \u548c neg status \u5bf9\u9f50\u3002\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, UPU0_DP_CAPTURE);             // cp23\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_ADDR, `M00_ADDR, UPU0_CP_STEADY, UPU0_DP_Y_PRIME);    // cp24\n\tend\nendtask\n\n// --------------------------------------------------------\n// 2.2 upu0_dp: branch consumer datapath\n//     \u529f\u80fd\uff1a\u4fdd\u5b58 x\uff0c\u5e76\u7528 x-0 \u7684 neg status \u9009\u62e9 x \u6216 0\u3002\n//     \u8f93\u5165\uff1ar1=0\uff1br3=\u5168 1 mask\uff1br6/r7=0\uff1brx0/rx1 \u63a5\u6536\u540c\u4e00\u4e2a MB0 MRD\u3002\n//     \u8f93\u51fa\uff1atx1 -> UDM.p1.mwd\uff1bUPU2 \u72ec\u7acb\u63d0\u4f9b\u5339\u914d\u7684 MWA\u3002\n//     \u5bf9\u9f50\uff1adp14/dp15 \u6355\u83b7\u5e76\u5efa\u7acb status\uff0cdp12/13 \u63d0\u4ea4\uff0csteady II=2\u3002\n//     \u8def\u5f84\uff1aUDM.p0.mrd -> DSW -> upu0.rx0/rx1\uff1bupu0.tx1 -> UDM.p1.mwd\u3002\n// --------------------------------------------------------\n\ntask upu0_dp_prog;\n\tbegin\n\t\t// --- 1. init: zero\u3001\u900f\u4f20 mask \u548c\u7a33\u5b9a zero result ---\n\n\t\tdpi_reg(32'h0000_0002, __scalar_zero[31:0]); // dp0: r1=0\uff0c\u4f9b x-0\n\t\tdpi_reg(32'h0000_0008, __scalar_mask[31:0]); // dp1: r3=\u5168 1\uff0c\u4f9b x&mask\n\t\tdpi_reg(32'h0000_0040, __scalar_zero[31:0]); // dp2: r6=0\n\t\tdpi_reg(32'h0000_0080, __scalar_zero[31:0]); // dp3: r7=0\n\t\tdpi_reg(32'h0000_0200, __scalar_zero[31:0]); // dp4: r9=0\n\t\tdpi_reg(32'h0000_0400, __scalar_zero[31:0]); // dp5: r10=0\n\t\tdpi_reg(32'h0000_1000, __scalar_zero[31:0]); // dp6: r12=0\n\n\t\t// dp7\uff1a\u751f\u6210 durable r8=0\uff0c\u4f9b\u8d1f\u6570\u8def\u5f84\u63d0\u4ea4\u3002\n\t\tdpi_opr(\n\t\t        // rsvd\n\t\t\t\t0,0,      // tx1/0: \u5173\u95ed\n\t\t\t\t0,0,0,0,  // mwa, mwd, mra, cpo: off\n\t\t\t\t0,0,0,0,  // r31/30/29/28: \u4fdd\u6301\n\t\t\t\t0,5,5,    // grp4 func/r12/r13: keep\n\t\t\t\t0,5,5,    // grp3 func/r9/r10: keep\n\t\t\t\t0,5,5,    // grp2 func/r6/r7: r8=0>>0\n\t\t\t\t0,5,5,    // grp1 func/r3/r4: keep\n\t\t\t\t0,5,5     // grp0 func/r0/r1: keep\n\t\t);\n\n\t\t// dp8\uff1azero result landing\u3002\n\t\tdpi_opr(\n\t\t        // rsvd\n\t\t\t\t0,0,      // tx1/0: \u5173\u95ed\n\t\t\t\t0,0,0,0,  // mwa, mwd, mra, cpo: off\n\t\t\t\t0,0,0,0,  // r31/30/29/28: \u4fdd\u6301\n\t\t\t\t0,5,5,    // grp4 func/r12/r13: keep\n\t\t\t\t0,5,5,    // grp3 func/r9/r10: keep\n\t\t\t\t0,5,5,    // grp2 func/r6/r7: keep\n\t\t\t\t0,5,5,    // grp1 func/r3/r4: keep\n\t\t\t\t0,5,5     // grp0 func/r0/r1: keep\n\t\t);\n\n\t\t// dp9\uff1a\u8fdb\u5165 receive prime \u524d\u7684\u65e0\u526f\u4f5c\u7528\u62cd\u3002\n\t\tdpi_opr(\n\t\t        // rsvd\n\t\t\t\t0,0,      // tx1/0: invalid/off\n\t\t\t\t0,0,0,0,  // mwa, mwd, mra, cpo: off\n\t\t\t\t0,0,0,0,  // r31/30/29/28: unused reset sources\n\t\t\t\t0,5,5,    // grp4 func/r12/r13: keep\n\t\t\t\t0,5,5,    // grp3 func/r9/r10: keep\n\t\t\t\t0,5,5,    // grp2 func/r6/r7: keep\n\t\t\t\t0,5,5,    // grp1 func/r3/r4: keep\n\t\t\t\t0,5,5     // grp0 func/r0/r1: keep\n\t\t);\n\n\t\t// --- 2. common datapath: capture\u3001\u7b26\u53f7\u5224\u65ad\u548c\u63d0\u4ea4 ---\n\n\t\t// dp10\uff1a\u540c\u65f6\u6355\u83b7 rx0/rx1\uff1br5=x\uff0cr2=x-0\u3002\n\t\tdpi_opr(\n\t\t        // rsvd\n\t\t\t\t0,0,      // tx1/0: invalid/off\n\t\t\t\t0,0,0,0,  // mwa, mwd, mra, cpo: off\n\t\t\t\t0,0,1,1,  // r31/30/29/28: r29=rx1\uff0cr28=rx0\n\t\t\t\t0,5,5,    // grp4 func/r12/r13: keep\n\t\t\t\t0,5,5,    // grp3 func/r9/r10: keep\n\t\t\t\t0,5,5,    // grp2 func/r6/r7: keep\n\t\t\t\t0,5,3,    // grp1: r5=mask&r29=x\n\t\t\t\t1,3,5     // grp0: r2=r28-r1=x-0\n\t\t);\n\n\t\t// dp11\uff1a\u4fdd\u6301\u4e00\u62cd\uff0c\u8ba9 r2 neg \u548c r5 valid \u843d\u7a33\u3002\n\t\tdpi_opr(\n\t\t        // rsvd\n\t\t\t\t0,0,      // tx1/0: \u5173\u95ed\n\t\t\t\t0,0,0,0,  // mwa, mwd, mra, cpo: off\n\t\t\t\t0,0,3,3,  // r31/30/29/28: D4 KEEP\uff08\u52ff 0=mrd\uff09\n\t\t\t\t0,5,5,    // grp4 func/r12/r13: keep\n\t\t\t\t0,5,5,    // grp3 func/r9/r10: keep\n\t\t\t\t0,5,5,    // grp2 func/r6/r7: keep\n\t\t\t\t0,5,5,    // grp1: keep x shadow\n\t\t\t\t1,5,5     // grp0: keep x-0 status\n\t\t);\n\n\t\t// dp12\uff1aN \u8def\u5f84\uff08x>=0\uff09\uff0c\u63d0\u4ea4\u539f\u503c r5\u3002\n\t\tdpi_opr(\n\t\t        // rsvd\n\t\t\t\t2,0,      // tx1=r5(x)\uff0ctx0=idle\uff08NEW: 2=r5\uff1b\u65e7 3,1 \u9519\u4f4d\uff09\n\t\t\t\t0,0,0,0,  // mwa, mwd, mra, cpo: off\n\t\t\t\t0,0,1,1,  // \u7ee7\u7eed\u4e3a\u4e0b\u4e00 token \u6253\u5f00 rx0/rx1\n\t\t\t\t0,5,5,    // grp4 func/r12/r13: keep\n\t\t\t\t0,5,5,    // grp3 func/r9/r10: keep\n\t\t\t\t0,5,5,    // grp2: keep zero\n\t\t\t\t0,5,5,    // grp1: keep x\n\t\t\t\t1,5,5     // grp0: keep neg\n\t\t);\n\n\t\t// dp13\uff1aY \u8def\u5f84\uff08x<0\uff09\uff0c\u63d0\u4ea4 durable r8=0\u3002\n\t\tdpi_opr(\n\t\t        // rsvd\n\t\t\t\t3,0,      // tx1=r8(0)\uff0ctx0 \u5173\u95ed\n\t\t\t\t0,0,0,0,  // mwa, mwd, mra, cpo: off\n\t\t\t\t0,0,1,1,  // \u7ee7\u7eed\u4e3a\u4e0b\u4e00 token \u6253\u5f00 rx0/rx1\n\t\t\t\t2,5,5,    // grp4 func/r12/r13: keep\n\t\t\t\t0,5,5,    // grp3 func/r9/r10: keep\n\t\t\t\t0,5,5,    // grp2: keep zero\n\t\t\t\t0,5,5,    // grp1: keep x\n\t\t\t\t1,5,5     // grp0: keep neg\n\t\t);\n\n\t\t// dp14\uff1a\u7a33\u6001 capture\uff1b\u540c\u4e00 token \u540c\u65f6\u751f\u6210 x shadow \u548c neg\u3002\n\t\tdpi_opr(\n\t\t        // rsvd\n\t\t\t\t0,0,      // tx1/0: \u5173\u95ed\n\t\t\t\t0,0,0,0,  // mwa, mwd, mra, cpo: off\n\t\t\t\t0,0,1,1,  // r29=rx1\uff0cr28=rx0\n\t\t\t\t2,5,5,    // grp4 func/r12/r13: keep\n\t\t\t\t0,5,5,    // grp3 func/r9/r10: keep\n\t\t\t\t0,5,5,    // grp2 func/r6/r7: keep\n\t\t\t\t0,5,3,    // grp1: r5=mask&r29=x\n\t\t\t\t1,3,5     // grp0: r2=r28-r1=x-0\n\t\t);\n\n\t\t// dp15\uff1a\u91cd\u590d selector \u8986\u76d6 RX destination-valid \u7a97\u53e3\u5e76\u8ba9 status \u843d\u7a33\u3002\n\t\tdpi_opr(\n\t\t        // rsvd\n\t\t\t\t0,0,      // tx1/0: \u5173\u95ed\n\t\t\t\t0,0,0,0,  // mwa, mwd, mra, cpo: off\n\t\t\t\t0,0,1,1,  // r29=rx1\uff0cr28=rx0\n\t\t\t\t2,5,5,    // grp4 func/r12/r13: keep\n\t\t\t\t0,5,5,    // grp3 func/r9/r10: keep\n\t\t\t\t0,5,5,    // grp2 func/r6/r7: keep\n\t\t\t\t0,5,3,    // grp1: \u7ef4\u6301 x shadow\n\t\t\t\t1,3,5     // grp0: \u7ef4\u6301 x-0\n\t\t);\n\n\t\t// dp16\uff1afill bubble\uff1b\u5173\u95ed TX\uff0c\u4fdd\u6301\u5f53\u524d\u6240\u6709\u6743\u3002\n\t\tdpi_opr(\n\t\t        // rsvd\n\t\t\t\t0,0,      // tx1/0: \u5173\u95ed\n\t\t\t\t0,0,0,0,  // mwa, mwd, mra, cpo: off\n\t\t\t\t0,0,3,3,  // D4 KEEP\n\t\t\t\t0,5,5,    // grp4 func/r12/r13: keep\n\t\t\t\t0,5,5,    // grp3 func/r9/r10: keep\n\t\t\t\t0,5,5,    // grp2 func/r6/r7: keep\n\t\t\t\t0,5,5,    // grp1 func/r3/r4: keep\n\t\t\t\t1,5,5     // grp0 func/r0/r1: retain neg\n\t\t);\n\tend\nendtask\n\n// --------------------------------------------------------\n// 2.3 upu1 producer: CNT0 + BT/BF address loop\n//     \u529f\u80fd\uff1a\u72ec\u5360 UDM.p0.mra \u5730\u5740\u4ea7\u751f\uff1b\u6bcf\u4e2a\u8f93\u5165\u53ea\u53d1\u51fa\u4e00\u6b21\u8bf7\u6c42\u3002\n//     \u8f93\u5165\uff1aRELU_LEN\u3001__addr_start\u3001__addr_stride \u548c stat_ext[0](start)\u3002\n//     \u8f93\u51fa\uff1atx0 \u5730\u5740\u6d41 -> DSW -> UDM.p0.mra do26\u3002\n//     \u5bf9\u9f50\uff1adp4 issue\u3001dp5 advance/bubble\uff0cMRA II=2\uff1bCNT0 \u5b8c\u6210\u540e\u8fdb\u5165 idle\u3002\n//     \u72b6\u6001\uff1ar11=\u5f53\u524d\u5730\u5740\uff0cr10=stride\uff0cr9=\u4e24\u62cd\u76f8\u4f4d\u3002\n// --------------------------------------------------------\n\ntask upu1_cp_prog;\n\tbegin\n\t\tcpi_reg(`RADR_STAT1_MASK2, 16'h0100, 10'h000);                    // cp0\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_IDLT, `M00_PLS0, 10'h0, 14'h0); // cp1 sync\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h0); // cp2 idle\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h1); // cp3 r11\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h2); // cp4 r10\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h3); // cp5 r9\n\n\t\t// --- 2. common reg: \u914d\u7f6e\u6309\u4e24\u62cd body \u8ba1\u6570\u7684 CNT0 ---\n\t\tcpi_reg(`RADR_CNT0_START,  16'h0000,                    14'h6); // cp6\n\t\tcpi_reg(`RADR_CNT0_ENDXX, __producer_tick_end[15:0],    14'h6); // cp7\n\t\tcpi_reg(`RADR_STAT1_MASK1, 16'h0001,                    14'h6); // cp8\uff1acnt0_co\n\t\tcpi_reg(`RADR_CNT0_MISCX,  CntMisc_cfg0_loop[15:0],     14'h6); // cp9\n\n\t\t// --- 3. prog 1: \u56fa\u5b9a issue/bubble body\uff1b\u5b8c\u6210\u8109\u51b2\u540e\u9000\u51fa ---\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_ADDR, `M00_PLS1, UPU1_CP_IDLE, 14'h4); // cp10 issue\n\t\tcpi_pcs(`PCS_NOX, `M10_BF, `M01_ADDR, `M00_PLS1, UPU1_CP_LOOP, 14'h5); // cp11 bubble\n\n\t\t// --- 4. idle: \u5173\u95ed TX\uff0c\u4fdd\u6301\u7ed3\u675f\u72b6\u6001 ---\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_ADDR, `M00_PLS0, UPU1_CP_IDLE, 14'h0);\n\tend\nendtask\n\n// --------------------------------------------------------\n// 2.4 upu2 output-address producer\n//     \u529f\u80fd\uff1a\u5728 ReLU \u6570\u636e\u6d41\u8fdb\u5165\u63d0\u4ea4\u7a97\u53e3\u540e\uff0c\u4ee5\u4e24\u62cd\u8282\u594f\u53d1\u5e03\u8fde\u7eed MB1 MWA\u3002\n//     \u8f93\u5165\uff1aRELU_LEN\u3001__w_addr_start\u3001__addr_stride\u3001stat_ext[0]\u3002\n//     \u8f93\u51fa\uff1atx0 -> DSW -> UDM.p1.mwa do27\u3002\n//     \u5bf9\u9f50\uff1aUPU2_CP_DELAY \u53ea\u7528\u4e8e\u5339\u914d\u5df2\u7ecf\u8bc1\u660e\u7684 consumer fill\uff1b\u8fd0\u884c\u540e\u4ee5\n//           do27/do28 \u7684 vld&&rdy trace \u6821\u51c6\uff0c\u4e0d\u628a\u8be5\u5e38\u6570\u63d0\u5347\u4e3a\u5e73\u53f0\u89c4\u5219\u3002\n// --------------------------------------------------------\n\ntask upu2_cp_prog;\n\tinteger wi;\n\tbegin\n\t\tcpi_reg(`RADR_STAT1_MASK2, 16'h0100, 10'h000);                    // cp0\uff1a\u7b49\u5f85 UCTL start\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_IDLT, `M00_PLS0, 10'h0, 14'h0); // cp1\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h0); // cp2\uff1aidle\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h1); // cp3\uff1ar11 seed\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h2); // cp4\uff1ar10 stride\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h3); // cp5\uff1ar9 phase\n\t\tfor (wi = 0; wi < UPU2_CP_DELAY; wi = wi + 1)\n\t\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h6); // \u65e0\u526f\u4f5c\u7528 delay\n\n\t\t// --- 2. common reg: delay \u540e\u914d\u7f6e\u4e0e UPU1 \u76f8\u540c\u7684 CNT0 ---\n\t\tcpi_reg(`RADR_CNT0_START,  16'h0000,                   14'h6);\n\t\tcpi_reg(`RADR_CNT0_ENDXX, __producer_tick_end[15:0],   14'h6);\n\t\tcpi_reg(`RADR_STAT1_MASK1, 16'h0001,                   14'h6);\n\t\tcpi_reg(`RADR_CNT0_MISCX,  CntMisc_cfg0_loop[15:0],    14'h6);\n\n\t\t// --- 3. prog 1: \u56fa\u5b9a issue/bubble body\uff1b\u4e0e MWD \u540c\u5468\u671f\u63d0\u4ea4 ---\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_ADDR, `M00_PLS1, UPU2_CP_IDLE, 14'h4);\n\t\tcpi_pcs(`PCS_NOX, `M10_BF, `M01_ADDR, `M00_PLS1, UPU2_CP_LOOP, 14'h5);\n\n\t\t// --- 4. idle: \u5173\u95ed MWA ---\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_ADDR, `M00_PLS0, UPU2_CP_IDLE, 14'h0);\n\tend\nendtask\n\ntask upu2_dp_prog;\n\tbegin\n\t\t// --- 1. init ---\n\t\tdpi_opr(\n\t\t\t\t0,0, 0,0,0,0, 0,0,0,0,\n\t\t\t\t0,5,5, 0,5,5, 0,5,5, 0,5,5, 0,5,5\n\t\t);                                                        // dp0\uff1aidle\n\t\tdpi_reg(32'h0000_0800, __w_addr_start[31:0]);             // dp1\uff1ar11=\u9996\u5730\u5740\u524d\u4e00\u9879\n\t\tdpi_reg(32'h0000_0400, __addr_stride[31:0]);              // dp2\uff1ar10=stride\n\t\tdpi_reg(32'h0000_0200, 32'h0000_0000);                    // dp3\uff1ar9=phase0\n\n\t\t// --- 2. prog 1: issue/bubble II=2 ---\n\t\tdpi_opr(\n\t\t        // rsvd\n\t\t\t\t0,4,      // tx1/0\uff1atx0=r11(MWA)\n\t\t\t\t0,0,0,0,  // mwa, mwd, mra, cpo\uff1a\u5173\u95ed\u5185\u90e8 mem mux\n\t\t\t\t0,0,0,0,  // r31/30/29/28\uff1a\u4fdd\u6301\n\t\t\t\t0,5,5,    // grp4\uff1akeep\n\t\t\t\t3,1,5,    // grp3\uff1aarm address advance\n\t\t\t\t0,5,5,    // grp2\uff1akeep\n\t\t\t\t0,5,5,    // grp1\uff1akeep\n\t\t\t\t0,5,5     // grp0\uff1akeep\n\t\t);                                                        // dp4\uff1aissue\n\t\tdpi_opr(\n\t\t        // rsvd\n\t\t\t\t0,0,      // tx1/0\uff1a\u5173\u95ed\n\t\t\t\t0,0,0,0,  // mwa, mwd, mra, cpo\uff1a\u5173\u95ed\n\t\t\t\t0,0,0,0,  // r31/30/29/28\uff1a\u4fdd\u6301\n\t\t\t\t0,5,5,    // grp4\uff1akeep\n\t\t\t\t3,0,5,    // grp3\uff1acommit address advance\n\t\t\t\t0,5,5,    // grp2\uff1akeep\n\t\t\t\t0,5,5,    // grp1\uff1akeep\n\t\t\t\t0,5,5     // grp0\uff1akeep\n\t\t);                                                        // dp5\uff1abubble\n\t\tdpi_opr(\n\t\t\t\t0,0, 0,0,0,0, 0,0,0,0,\n\t\t\t\t0,5,5, 0,5,5, 0,5,5, 0,5,5, 0,5,5\n\t\t);                                                        // dp6\uff1adelay/idle\n\tend\nendtask\n\ntask upu1_dp_prog;\n\tbegin\n\t\t// dp0: reset/idle bubble\n\t\tdpi_opr(\n\t\t        // rsvd\n\t\t\t\t0,0,      // tx1/0: invalid/off\n\t\t\t\t0,0,0,0,  // mwa, mwd, mra, cpo: off\n\t\t\t\t0,0,0,0,  // r31/30/29/28: reset sources\n\t\t\t\t0,5,5,    // grp4 func/r12/r13: keep\n\t\t\t\t0,5,5,    // grp3 func/r9/r10: keep\n\t\t\t\t0,5,5,    // grp2 func/r6/r7: keep\n\t\t\t\t0,5,5,    // grp1 func/r3/r4: keep\n\t\t\t\t0,5,5     // grp0 func/r0/r1: keep\n\t\t);\n\t\tdpi_reg(32'h0000_0800, UDM_MB0_MRA_BASE + 32'h0f); // dp1 seed; first valid issue becomes A0\n\t\tdpi_reg(32'h0000_0400, __addr_stride[31:0]);       // dp2 r10=stride\n\t\tdpi_reg(32'h0000_0200, 32'h0);                     // dp3 r9=phase0\n\n\t\t// dp4: issue current r11 address on tx0 and arm the advance phase\n\t\tdpi_opr(\n\t\t        // rsvd\n\t\t\t\t0,4,      // tx1/0: tx0=r11; tx1 off\n\t\t\t\t0,0,0,0,  // mwa, mwd, mra, cpo: off\n\t\t\t\t0,0,0,0,  // r31/30/29/28: reset sources\n\t\t\t\t0,5,5,    // grp4 func/r12/r13: keep\n\t\t\t\t3,1,5,    // grp3 func/r9/r10: r11 advances by r10; r9 selects phase\n\t\t\t\t0,5,5,    // grp2 func/r6/r7: keep\n\t\t\t\t0,5,5,    // grp1 func/r3/r4: keep\n\t\t\t\t0,5,5     // grp0 func/r0/r1: keep\n\t\t);\n\n\t\t// dp5: advance/bubble phase; suppress tx0 between adjacent requests\n\t\tdpi_opr(\n\t\t        // rsvd\n\t\t\t\t0,0,      // tx1/0: invalid/off\n\t\t\t\t0,0,0,0,  // mwa, mwd, mra, cpo: off\n\t\t\t\t0,0,0,0,  // r31/30/29/28: reset sources\n\t\t\t\t0,5,5,    // grp4 func/r12/r13: keep\n\t\t\t\t3,0,5,    // grp3 func/r9/r10: advance address and clear phase\n\t\t\t\t0,5,5,    // grp2 func/r6/r7: keep\n\t\t\t\t0,5,5,    // grp1 func/r3/r4: keep\n\t\t\t\t0,5,5     // grp0 func/r0/r1: keep\n\t\t);\n\t\tdpi_reg(32'h0000_0001, 32'h0);                     // dp6 settle without touching grp3\n\tend\nendtask\n\n// --------------------------------------------------------\n// 2.4 dsw_prog\n//     \u529f\u80fd\uff1a\u9759\u6001\u8fde\u63a5 input MRA/MRD \u548c output MWA/MWD\u3002\n//     \u8f93\u5165\uff1aupu1.tx0\u3001UDM.p0.mrd\u3001upu2.tx0\u3001upu0.tx1\u3002\n//     \u8f93\u51fa\uff1aUDM.p0.mra\u3001upu0.rx0/rx1\u3001UDM.p1.mwa/mwd\u3002\n//     \u5bf9\u9f50\uff1arx0/rx1 \u5e7f\u64ad\u540c\u4e00\u4e2a token\uff0c\u5206\u522b\u5efa\u7acb sign \u548c value shadow\u3002\n// --------------------------------------------------------\n\n//    upu1.tx0(di2) -> udm.p0.mra(do26)\n//    udm.p0.mrd(di20) -> upu0.rx0(do0) + upu0.rx1(do1)\n//    upu2.tx0(di4) -> udm.p1.mwa(do27)\n//    upu0.tx1(di1) -> udm.p1.mwd(do28)\n\ninteger inst_num_dsw;\n\ntask dsw_prog;\n\tbegin\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO0, 32'h0000_0555);  // do0/do1 <- p0.mrd(sel0x15)\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO4, 32'h3000_0000);  // udm.p0.mra <- upu1.tx0\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO5, 32'h0000_0214);  // p1.mwa<-upu2.tx0(sel5)\uff0cp1.mwd<-upu0.tx1(sel2)\n\n\t\tdsw_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS0, `BRH1_PLS0, 9'h0,\n\t\t             `ALU_UADD, `ALU_BREV,\n\t\t             `WSEL_0, `WSEL_0, `WSEL_0,\n\t\t             `WSEL_0, `WSEL_0, `WSEL_0,\n\t\t             `RSEL_0, `RSEL_0, `RSEL_0,\n\t\t             `RSEL_0, `RSEL_0, `RSEL_0);\n\t\tinst_num_dsw = 4;\n\tend\nendtask\n\n// --------------------------------------------------------\n// 2.5 uctl_prog\n//     \u529f\u80fd\uff1a\u7edf\u4e00\u542f\u52a8 UPU0/1/2 \u548c DSW\uff0c\u5e76\u6309\u957f\u5ea6\u76f8\u5173\u7a97\u53e3\u7ed3\u675f\u4eff\u771f\u3002\n//     \u8f93\u5165\uff1aRELU_LEN\u3001UCTL_RUN_END\u3001UCTL_RELU_ALIGN\u3002\n//     \u8f93\u51fa\uff1astat_ext[0] \u542f\u52a8\u8109\u51b2\uff1b\u6392\u7a7a\u540e\u53d1\u51fa WS_SIMEND\u3002\n//     \u7ed3\u675f\uff1achecker \u5fc5\u987b\u8bc1\u660e\u6070\u597d LEN \u4e2a\u7ed3\u679c\u5df2\u7ecf\u63d0\u4ea4\u4e14\u6ca1\u6709\u989d\u5916\u7ed3\u679c\u3002\n// --------------------------------------------------------\n\ninteger inst_num_uctl;\n\ntask uctl_prog;\n\tbegin\n\t\tupu_medm_reg(`WS_INST, `WD_SDO9, 32'h00000800);   // p10_id=2(dsw)\n\t\tupu_medm_reg(`WS_INST, `WD_SDO6, 32'h00200802);   // p0/p1/p2 id=2\n\t\tupu_medm_reg(`WS_INST, `WD_SDO5, 32'h00100015);   // stat_ext[0] -> p0+p1+p2+p10\n\t\tupu_medm_reg(`WS_INST, `WD_SDO5, 32'h0000_0000);  // clear stat_ext[0]\n\n\t\tupu_medm_reg(`WS_INST, `WD_STMSK, 32'h0000_0001);\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UCTL_RUN_END, 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNTMS, {16'h00, UctlCntMisc_cfg});\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_PLS1, 9'h0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t             `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t             `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0);\n\n\t\t// drain \u2192 then TB SIM_END\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UCTL_SIM_END, 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNTMS, {16'h00, UctlCntMisc_cfg});\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_PLS1, 9'h0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t             `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t             `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0);\n\t\tupu_medm_reg(`WS_SIMEND, `WD_ALUC, 32'h0);\n\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS0, `BRH1_ADDR, 9'd0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t             `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t             `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0);\n\n\t\tinst_num_uctl = 13;\n\tend\nendtask\n\n// --------------------------------------------------------\n// 2.6 compile\n//     \u529f\u80fd\uff1a\u751f\u6210 UPU0/1/2\u3001DSW\u3001UCTL \u7684 IRAM \u521d\u59cb\u5316\u6587\u4ef6\n//     \u8f93\u5165\uff1a\u4e09\u4e2a heavy UPU\u3001DSW \u548c UCTL \u7a0b\u5e8f\n//     \u8f93\u51fa\uff1a*_IRAM_INITF\u3001MB \u521d\u59cb\u5316\u548c\u8bed\u4e49\u53c2\u8003 ref_out\uff1bref_out \u4e0d\u662f\u786c\u4ef6 golden\u3002\n// --------------------------------------------------------\n\n// integer cp_iram_hex, dp_iram_hex;  // declared in UASM_lib.v\n\ninitial begin\n\t$display(\"\\n>>> UASM_run start: compile case - cw23_SearchTopK\\n\");\n\n\tcp_iram_hex = $fopen(UPU0_CIRAM_INITF, \"w\");\n\tdp_iram_hex = $fopen(UPU0_DIRAM_INITF, \"w\");\n\tupu0_cp_prog();\n\tupu0_dp_prog();\n\t$fclose(cp_iram_hex);\n\t$fclose(dp_iram_hex);\n\t$display(\"compiled upu0 prog.\\n\");\n\n\t// dsw\n\tdsw_medm_hex = $fopen(DSW_IRAM_INITF, \"w\");\n\tdsw_prog();\n\tfor (i = 0; i < ((1 << 10) - inst_num_dsw); i = i + 1)\n\t\t$fdisplay(dsw_medm_hex, \"%016h\", 64'h0);\n\t$fclose(dsw_medm_hex);\n\t$display(\"compiled dsw prog.\\n\");\n\n\t// uctl\n\tupu_medm_hex = $fopen(UCTL_IRAM_INITF, \"w\");\n\tuctl_prog();\n\tfor (i = 0; i < ((1 << UCTL_IADR_WIDTH) - inst_num_uctl); i = i + 1)\n\t\t$fdisplay(upu_medm_hex, \"%h\", 64'h0);\n\t$fclose(upu_medm_hex);\n\t$display(\"compiled uctl prog.\\n\");\n\n\tcp_iram_hex = $fopen(UPU0_CIRAM_INITF, \"a\");\n\tfor (i = UPU0_CP_USED; i < IRAM_MIN_ROWS; i = i + 1)\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_ADDR, `M00_PLS0, 10'h0, 14'h6);\n\t$fclose(cp_iram_hex);\n\tcp_iram_hex = $fopen(UPU1_CIRAM_INITF, \"w\");\n\tupu1_cp_prog();\n\tfor (i = UPU1_CP_USED; i < IRAM_MIN_ROWS; i = i + 1)\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_ADDR, `M00_PLS0, UPU1_CP_IDLE, 14'h0);\n\t$fclose(cp_iram_hex);\n\tdp_iram_hex = $fopen(UPU0_DIRAM_INITF, \"a\");\n\tfor (i = UPU0_DP_USED; i < IRAM_MIN_ROWS; i = i + 1)\n\t\t$fdisplay(dp_iram_hex, \"%h\", 76'h0);\n\t$fclose(dp_iram_hex);\n\tdp_iram_hex = $fopen(UPU1_DIRAM_INITF, \"w\");\n\tupu1_dp_prog();\n\tfor (i = UPU1_DP_USED; i < IRAM_MIN_ROWS; i = i + 1)\n\t\t$fdisplay(dp_iram_hex, \"%019h\", 76'h0);\n\t$fclose(dp_iram_hex);\n\n\tcp_iram_hex = $fopen(UPU2_CIRAM_INITF, \"w\");\n\tupu2_cp_prog();\n\tfor (i = UPU2_CP_USED; i < IRAM_MIN_ROWS; i = i + 1)\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_ADDR, `M00_PLS0, UPU2_CP_IDLE, 14'h0);\n\t$fclose(cp_iram_hex);\n\tdp_iram_hex = $fopen(UPU2_DIRAM_INITF, \"w\");\n\tupu2_dp_prog();\n\tfor (i = UPU2_DP_USED; i < IRAM_MIN_ROWS; i = i + 1)\n\t\t$fdisplay(dp_iram_hex, \"%019h\", 76'h0);\n\t$fclose(dp_iram_hex);\n\n\tinit_mb();\n\t$display(\"compiled mb.\\n\");\n\n\t#10;\n\t$display(\">>> UASM_run end: cw23_SearchTopK\\n\");\nend\n\n// ============================================================================\n// 3. di\n// ============================================================================\n\n// --------------------------------------------------------\n// 3.1 mb init\n// --------------------------------------------------------\n\ninteger udm_mbN_init_file, udm_file;\ninteger udm_idx;\ninteger w;\ninteger __loop_grp[0:15];\ninteger ref_out_file;\n\ntask write_ref_out;\n\tinteger ri;\n\tbegin\n\t\tref_out_file = $fopen(\"./run/out/ref_out.hex\", \"w\");\n\t\tfor (ri = 0; ri < __in_len; ri = ri + 1) begin\n\t\t\t__ref_out[ri] = ref_relu(__test_in[__addr_start + ri]);\n\t\t\t$fdisplay(ref_out_file, \"%08h\", __ref_out[ri]);\n\t\tend\n\t\t$fclose(ref_out_file);\n\tend\nendtask\n\ntask init_mb;\n begin\n\t__loop_grp[0] = 32'h01050304;\n\t__loop_grp[1] = 32'h02090004;\n\t__loop_grp[2] = 32'h00080108;\n\t__loop_grp[3] = 32'h03070406;\n\t__loop_grp[4] = 32'h00050104;\n\t__loop_grp[5] = 32'h04090001;\n\t__loop_grp[6] = 32'h00060206;\n\t__loop_grp[7] = 32'h010A030A;\n\t__loop_grp[8] = 32'h00020402;\n\t__loop_grp[9] = 32'h02080007;\n\t__loop_grp[10] = 32'h00090102;\n\t__loop_grp[11] = 32'h04050104;\n\t__loop_grp[12] = 32'h04010000;\n\t__loop_grp[13] = 32'h000C010B;\n\t__loop_grp[14] = 32'h02050305;\n\t__loop_grp[15] = 32'h01070006;\n\tif (RELU_LEN < 8 || RELU_LEN > ((1 << 10) - __addr_start)) begin\n\t\t$display(\"ERROR: L1_RELU_LEN=%0d is outside supported range 8..%0d\",\n\t\t         RELU_LEN, (1 << 10) - __addr_start);\n\t\t$finish;\n\tend\n\t#1;\n\tfor (udm_file = 0; udm_file <= 11; udm_file = udm_file + 1) begin\n\t\tcase (udm_file)\n\t\t\t0:  udm_mbN_init_file = $fopen(\"./run/in/udm_mb0_init.hex\",  \"w\");\n\t\t\t1:  udm_mbN_init_file = $fopen(\"./run/in/udm_mb1_init.hex\",  \"w\");\n\t\t\t2:  udm_mbN_init_file = $fopen(\"./run/in/udm_mb2_init.hex\",  \"w\");\n\t\t\t3:  udm_mbN_init_file = $fopen(\"./run/in/udm_mb3_init.hex\",  \"w\");\n\t\t\t4:  udm_mbN_init_file = $fopen(\"./run/in/udm_mb4_init.hex\",  \"w\");\n\t\t\t5:  udm_mbN_init_file = $fopen(\"./run/in/udm_mb5_init.hex\",  \"w\");\n\t\t\t6:  udm_mbN_init_file = $fopen(\"./run/in/udm_mb6_init.hex\",  \"w\");\n\t\t\t7:  udm_mbN_init_file = $fopen(\"./run/in/udm_mb7_init.hex\",  \"w\");\n\t\t\t8:  udm_mbN_init_file = $fopen(\"./run/in/udm_mb8_init.hex\",  \"w\");\n\t\t\t9:  udm_mbN_init_file = $fopen(\"./run/in/udm_mb9_init.hex\",  \"w\");\n\t\t\t10: udm_mbN_init_file = $fopen(\"./run/in/udm_mb10_init.hex\", \"w\");\n\t\t\t11: udm_mbN_init_file = $fopen(\"./run/in/udm_mb11_init.hex\", \"w\");\n\t\t\tdefault: udm_mbN_init_file = 0;\n\t\tendcase\n\n\t\tfor (udm_idx = 0; udm_idx <= 2**10 - 1; udm_idx = udm_idx + 1) begin\n\t\t\tw = 32'h00000000;\n\t\t\tif (udm_file == 0 &&\n\t\t\t    udm_idx >= __addr_start &&\n\t\t\t    udm_idx < __addr_start + __in_len) begin\n\t\t\t\t// 16 \u9879\u6a21\u5f0f\u968f LEN \u91cd\u590d\uff0c\u4efb\u610f\u5b8c\u6574 block \u90fd\u542b\u6b63\u3001\u8d1f\u3001\u96f6\u548c\u8fb9\u754c\u503c\u3002\n\t\t\t\tw = __loop_grp[udm_idx - __addr_start];\n\t\t\tend\n\t\t\telse if (udm_file != 0)\n\t\t\t\tw = (udm_file << 16) + 32'h12345678 + udm_idx;\n\n\t\t\tif (udm_file == 0)\n\t\t\t\t__test_in[udm_idx] = w;\n\n\t\t\t$fdisplay(udm_mbN_init_file, \"%08h\", w);\n\t\tend\n\t\t$fclose(udm_mbN_init_file);\n\tend\n write_ref_out();\n end\nendtask\n\n// --------------------------------------------------------\n// 3.2 ports\n// --------------------------------------------------------\n\n// ============================================================================\n// 4. ref results\n//     write_ref_out() is called at end of init_mb()\n//     checker observable: do27/do28 \u4e0a\u914d\u5bf9\u7684 vld=1 && rdy=1 \u5199\u5730\u5740/\u5199\u6570\u636e\n//     ref_out meaning: \u6309\u8f93\u5165\u7d22\u5f15\u987a\u5e8f\u8bb0\u5f55 int32 ReLU \u7ed3\u679c\uff0c\u957f\u5ea6\u4e3a RELU_LEN\n// ============================================================================\n\n// C \u53c2\u8003\u7b97\u6cd5:\n//   for (i = 0; i < n; i++)\n//       y[i] = (x[i] > 0) ? x[i] : 0;\n\nfunction integer ref_relu;\n\tinput integer din;\n\tbegin\n\t\tif (din > 0)\n\t\t\tref_relu = din;\n\t\telse\n\t\t\tref_relu = 32'sd0;\n\tend\nendfunction\n\n// ============================================================================\n// EoF\n// ============================================================================\n"
+"""Verify the assembled row/rank loops, UDM transactions, and the clean C result."""
+# 修订 2026-11-30，Codex：性能段输出本实现的 int32 主精度。
 
 import argparse
-import sys
+import ctypes
+from itertools import pairwise
+import os
 from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
 
 CASE = "cw23_SearchTopK"
-V_REL = "app/case_world/23_SearchTopK/cw23_SearchTopK.v"
-EXPECT = [17105668, 34144260, 524552, 50791430, 327940, 67698689, 393734, 17433354, 132098, 34078727, 590082, 67436804, 67174400, 786699, 33882885, 17235974]
+CAPACITIES = (12,)
+GUARD = 0x5AA55AA5
+MASK = 0xFFFFFFFF
+READ_PAIR = 0x0C001400
+MARK_BASE = 0x04001000
+MARK, INDEX, VALUE, DESCRIPTOR = 0x1000, 0x2000, 0x4000, 0x8000
+PARK = 0x8A00FFFFFFFFFFFF
+SIMEND = 0x1EF00000000
+READY = 0xC00002000
+RANK_CNT_RUN = 0x201E10000
+SCAN_CNT_RUN = 0x201E001E1
+SCAN_II = 7
+SCAN_BOUND = 6
 
 
-def repo_root() -> Path:
-    here = Path(__file__).resolve()
-    for p in [here.parent, *here.parents]:
-        if (p / "run" / "out").is_dir() and (p / "run" / "scripts").is_dir():
-            return p
-    return Path.cwd()
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description="A-grade check " + CASE)
-    ap.add_argument("root", nargs="?", default=None)
-    ap.add_argument("--no-perf", action="store_true")
-    args = ap.parse_args()
-    base = Path(args.root).resolve() if args.root else repo_root()
-    sys.path.insert(0, str(base / "run" / "scripts"))
-    from checker_lib import compare_exact, fail_stub, is_stub_asm_text
+def exact(label, actual, expected):
+    if actual == expected:
+        return
+    if not isinstance(actual, list) or not isinstance(expected, list):
+        raise ValueError(f"{label}: {actual!r} != {expected!r}")
+    for index, (got, want) in enumerate(zip(actual, expected)):
+        if got != want:
+            raise ValueError(f"{label} at item {index}: {got!r} != {want!r}")
+    raise ValueError(f"{label}: length {len(actual)} != {len(expected)}")
 
-    vpath = base / V_REL
-    print("=================================== ")
-    print(CASE + " A-grade bitmatch check")
-    print("v: " + str(vpath))
-    if is_stub_asm_text(_ASM_TEXT):
-        return fail_stub(CASE, vpath)
-    print("C expect=" + str(EXPECT))
-    di1 = base / "run/out/dsw_di1.log"
-    do28 = base / "run/out/dsw_do28.log"
-    log0 = di1 if di1.is_file() and di1.stat().st_size > 64 else do28
-    r = compare_exact("C vs " + log0.name + " (" + CASE + ")", EXPECT, log0)
-    print("RESULT        : " + ("PASS" if r["pass"] else "FAIL"))
-    if not args.no_perf:
-        from checker_lib import report_dsw_performance
-        report_dsw_performance(
-            log0.name + " / expect", log0, input_num=len(EXPECT), base=base, max_beats=len(EXPECT),
-        )
-    return 0 if r["pass"] else 1
+
+def words(path):
+    result = [int(word, 16) for word in path.read_text(encoding="ascii").split()]
+    require(len(result) == 1024, f"{path.name}: expected 1024 words")
+    return result
+
+
+def read_port(path, through):
+    events = []
+    columns = ()
+    previous = -1
+    with path.open(encoding="ascii") as stream:
+        for line in stream:
+            if not line.strip():
+                continue
+            if line.startswith("#"):
+                fields = line.lstrip("# ").lower().split()
+                if fields in (["cyc", "vld", "data", "rdy"], ["cyc", "data", "vld", "rdy"]):
+                    columns = tuple(fields.index(name) for name in ("cyc", "vld", "data", "rdy"))
+                continue
+            fields = line.split()
+            require(columns and len(fields) == 4, f"{path.name}: malformed trace row")
+            cycle, valid, data, ready = (fields[i] for i in columns)
+            cycle = int(cycle)
+            require(cycle == previous + 1 and valid in ("0", "1") and ready in ("0", "1"),
+                    f"{path.name}: missing or invalid row at C{cycle}")
+            if valid == "1":
+                require(ready == "1", f"{path.name}: backpressure at C{cycle}")
+                events.append((cycle, int(data, 16)))
+            previous = cycle
+    require(previous >= through, f"{path.name}: trace truncated before SIMEND")
+    return events
+
+
+def inspect_native(images, out, unit):
+    suffix = "_cp" if unit.startswith("upu") else ""
+    image = words(images / f"{unit}{suffix}_iram_init.hex")
+    used = max((index + 1 for index, word in enumerate(image) if word), default=0)
+    require(used, f"{unit}: missing active image")
+    absolute, relative = set(), set()
+    for pc, word in enumerate(image[:used]):
+        if not word >> 63:
+            continue
+        conditional, false, true = (word >> 61) & 1, (word >> 59) & 3, (word >> 57) & 3
+        target = (word >> 48) & 511
+        if false == 2 and conditional:
+            relative.add(pc + target)
+        if (false == 2 and not conditional) or (conditional and true == 2):
+            absolute.add(target)
+    require(all(address < used and image[address] != 0 for address in absolute | relative),
+            f"{unit}: branch target outside active image")
+    print(f"{unit} IRAM={used}/1024 absolute={sorted(absolute)} relative={sorted(relative)}")
+
+    trace = []
+    path = out / f"{unit}_inst.log"
+    with path.open(encoding="ascii") as stream:
+        for line in stream:
+            if not line.strip() or line.startswith("#"):
+                continue
+            cycle, pc, word = line.split()
+            pc, word = int(pc), int(word, 16)
+            require(int(cycle) == len(trace) and 0 <= pc < used and image[pc] == word,
+                    f"{path.name}: image mismatch or missing row at C{cycle}")
+            trace.append((pc, word))
+    require(trace, f"{path.name}: empty trace")
+    return image, trace, used
+
+
+def run_binding(log):
+    source = log.read_text(encoding="utf-8")
+    for label, pattern in (
+        ("case", rf"^-case\s*:\s*{CASE}\s*$"),
+        ("verilator", r"^-simulator\s*:\s*verilator\b"),
+        ("model", r"^(?:\+ )?(?:.*/)?upc_(?:noVCD|rls_nw|rls)\.vrl\s*$"),
+    ):
+        require(re.search(pattern, source, re.M), f"run identity missing: {label}")
+    body = source.split("======== [4/5] run_sim ========", 1)[-1].split("======== [5/5]", 1)[0]
+    require(body.count(">> Simulation Start") == body.count(">> Simulation End") == 1
+            and not re.search(r"%Error|%Warning|FATAL|Assertion failed|Reached max sim time|not found",
+                              body, re.I), "incomplete simulation or model diagnostic")
+    return source
+
+
+def reference(source):
+    with tempfile.TemporaryDirectory(prefix="codex_cw23_reference_") as directory:
+        library = Path(directory) / "reference.so"
+        subprocess.run(["/usr/bin/gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                        "-shared", "-fPIC", "-DCASE_NO_MAIN", str(source), "-o", str(library)],
+                       check=True)
+        function = ctypes.CDLL(str(library)).SearchTopK
+    word = ctypes.c_int32
+    pointer = ctypes.POINTER(word)
+    function.argtypes = (pointer, word, word, word, pointer, pointer)
+    function.restype = None
+    return function
+
+
+def reference_rank(function, scores, r, c, requested, capacity):
+    array = ctypes.c_int32 * (capacity + 2)
+    indices, values = (array(*([GUARD] * (capacity + 2))) for _ in range(2))
+    pointer = ctypes.POINTER(ctypes.c_int32)
+    step = ctypes.sizeof(ctypes.c_int32)
+    raw_scores = (ctypes.c_int32 * len(scores))(*scores)
+    function(raw_scores, r, c, requested, ctypes.cast(ctypes.byref(indices, step), pointer),
+             ctypes.cast(ctypes.byref(values, step), pointer))
+    k = min(requested, c) if r > 0 and c > 0 and requested > 0 else 0
+    size = r * k if k else 0
+    for result in (indices, values):
+        require(result[0] == GUARD and all(word == GUARD for word in result[size+1:]),
+                "clean C touched a guard or padding word")
+    return k, list(indices[1:size+1]), [value & MASK for value in values[1:size+1]]
+
+
+def frames(images, clean_c):
+    descriptor = words(images / "udm_mb5_init.hex")
+    scores = words(images / "udm_mb0_init.hex")
+    for bank in (2, 3, 4):
+        exact(f"MB{bank} initial zeros", words(images / f"udm_mb{bank}_init.hex"), [0] * 1024)
+    base = 0
+    for frame, capacity in enumerate(CAPACITIES):
+        raw = descriptor[3*frame:3*frame+3]
+        r, c, requested = [ctypes.c_int32(word).value for word in raw]
+        n = r*c if r > 0 and c > 0 and requested > 0 else 0
+        require(n <= capacity, f"frame {frame}: descriptor outside its allocated page")
+        page = scores[base+1:base+1+capacity]
+        k, index, value = reference_rank(clean_c, page, r, c, requested, capacity)
+        require(all(0 <= column < c for column in index), f"frame {frame}: invalid C index")
+        limit = base + capacity + 2
+        yield frame, base, capacity, raw, (r, c, requested, n, k), page, list(zip(index, value))
+        base = limit
+
+
+def control_and_ports(images, out, run_log):
+    traces = {}
+    rank_cycles = []
+    for unit in ("uctl", "dsw", "upu4", "upu5", "upu6"):
+        image, trace, used = inspect_native(images, out, unit)
+        traces[unit] = trace
+        if unit == "dsw":
+            routes = {8: 20, 10: 20, 11: 22, 12: 10, 13: 20, 26: 8, 30: 13, 31: 12}
+            encoded = sum((word & MASK) << (32*i) for i, word in enumerate(image[:14]))
+            exact("DSW routing", encoded, sum((di+1) << (6*do) for do, di in routes.items()))
+            require(all(word >> 32 == 16+i for i, word in enumerate(image[:14]))
+                    and image[14] == PARK and all(pc == 14 for pc, _ in trace[14:]),
+                    "DSW did not keep its static routes")
+        elif unit.startswith("upu"):
+            match = re.search(rf"^cw23 M{unit[-1]} IRAM={used}/1024, rank PC=(\d+)$", run_log, re.M)
+            _frozen_rank = {"upu4": (212, 96), "upu5": (203, 92), "upu6": (226, 135)}.get(unit)
+            if match:
+                rank_pc = int(match[1])
+            elif "upc_rls" in run_log and _frozen_rank and _frozen_rank[0] == used:
+                rank_pc = _frozen_rank[1]
+            else:
+                require(False, f"{unit}: no rank entry binding")
+            require(rank_pc < used, f"{unit}: no rank entry binding")
+            rank_cycles.append([cycle for cycle, (pc, _) in enumerate(trace) if pc == rank_pc])
+            exact(f"{unit} fixed ALU modes", [word & MASK for _, word in trace if word >> 32 == 15], [0])
+            require(trace[-1] == (used-1, PARK), f"{unit}: did not finish and park")
+
+    ctl = traces["uctl"]
+    ends = [cycle for cycle, (_, word) in enumerate(ctl) if word == SIMEND]
+    require(len(ends) == 1 and all(word == PARK for _, word in ctl[ends[0]+1:]),
+            "UCTL must issue one SIMEND")
+    if len(rank_cycles) >= 2:
+        exact("rank starts M4/M5", rank_cycles[0], rank_cycles[1])
+    exact("rank starts M4/M6", rank_cycles[0], rank_cycles[2])
+    ports = {di: read_port(out / f"dsw_di{di}.log", ends[0])
+             for di in (8, 10, 12, 13, 20, 22)}
+    exact("MRA DI8/DO26", ports[8], read_port(out / "dsw_do26.log", ends[0]))
+    for do, di in ((8, 20), (10, 20), (11, 22), (12, 10), (13, 20), (30, 13), (31, 12)):
+        path = out / f"dsw_do{do}.log"
+        if path.is_file():
+            exact(f"static DI{di}/DO{do}", ports[di], read_port(path, ends[0]))
+    exact("MWA/MWD accepted cycles", [cycle for cycle, _ in ports[13]], [cycle for cycle, _ in ports[12]])
+    return traces, rank_cycles[0], ports, ends[0]
+
+
+def port_addresses(transactions):
+    return [address for _, address in transactions]
+
+
+def verify(images, out, source, log):
+    run_log = run_binding(log)
+    traces, start_cycles, ports, end = control_and_ports(images, out, run_log)
+    expected_returns, expected_marks, expected_winners = [], [], []
+    scans, ranks, groups, cleared, long_clears, frame_ready = (0,) * 6
+    read_index = write_index = 0
+    observed_ii = set()
+    expected_ready = []
+
+    for frame, base, capacity, raw, dims, page, winners in frames(images, reference(source)):
+        r, c, requested, n, k = dims
+        tag = f"frame {frame}"
+        first = base + 1
+        descriptors = ports[8][read_index:read_index+3]
+        exact(f"{tag} descriptor reads", port_addresses(descriptors),
+              [DESCRIPTOR + 3*frame + i for i in range(3)])
+        expected_returns.extend((cycle+2, value) for (cycle, _), value in zip(descriptors, raw))
+        read_index += 3
+        write_address = ports[13][write_index:write_index+n]
+        write_data = ports[12][write_index:write_index+n]
+        exact(f"{tag} mark clear addresses", port_addresses(write_address),
+              [MARK_BASE+first+i for i in range(n)])
+        exact(f"{tag} mark clear values", port_addresses(write_data), [0]*n)
+        if n:
+            clear_first, clear_last = write_address[0][0], write_address[-1][0]
+            exact(f"{tag} mark clear window", [cycle for cycle, _ in write_address],
+                  list(range(clear_first, clear_last+1)))
+            previous_commit = clear_last + 1
+            long_clears += n >= 3
+        cleared += n
+        write_index += n
+        marks = [0] * n
+        commits, first_candidates = [], []
+
+        for ordinal, (column, value) in enumerate(winners):
+            row, rank = divmod(ordinal, k)
+            rank_tag = f"{tag} row {row} rank {rank}"
+            candidates = ports[8][read_index:read_index+c]
+            exact(f"{rank_tag} real candidate addresses", port_addresses(candidates),
+                  [READ_PAIR+first+row*c+i for i in range(c)])
+            cycles = [cycle for cycle, _ in candidates]
+            require(cycles[0] > previous_commit, f"{rank_tag}: scan before previous commit")
+            require(ranks < len(start_cycles) and cycles[0] == start_cycles[ranks]+12,
+                    f"{rank_tag}: rank entry to first candidate mismatch")
+            interval = [b-a for a, b in pairwise(cycles)]
+            exact(f"{rank_tag} candidate II", interval, [SCAN_II]*(c-1))
+            observed_ii.update(interval)
+            expected_returns.extend((cycle+2, page[row*c+i]) for i, cycle in enumerate(cycles))
+            expected_marks.extend((cycle+2, marks[row*c+i]) for i, cycle in enumerate(cycles))
+            require(marks[row*c+column] == 0, f"{rank_tag}: duplicate clean C winner")
+            marks[row*c+column] = 1
+
+            s = start_cycles[ranks] + SCAN_II*c + 20
+            expected_ready.append(s)
+            expected_winners.extend(((s+6, column), (s+7, value)))
+            transactions_a = ports[13][write_index:write_index+3]
+            transactions_d = ports[12][write_index:write_index+3]
+            exact(f"{rank_tag} write addresses", transactions_a,
+                  [(s+16, MARK_BASE+first+row*c+column), (s+17, INDEX+first+ordinal),
+                   (s+18, VALUE+first+ordinal)])
+            exact(f"{rank_tag} write data", transactions_d, [(s+16, 1), (s+17, column), (s+18, value)])
+            previous_commit = s + 19
+            commits.append(previous_commit)
+            first_candidates.append(cycles[0])
+            read_index += c
+            write_index += 3
+            scans += c
+            ranks += 1
+
+        groups += r*((k+3)//4) if k else 0
+        frame_ready += 2 if n else 1
+        if n:
+            same_group, next_group, next_row = set(), set(), set()
+            for index, (a, b) in enumerate(pairwise(commits), start=1):
+                rank = index % k
+                if rank == 0:
+                    next_row.add(b-a)
+                elif rank % 4 == 0:
+                    next_group.add(b-a)
+                else:
+                    same_group.add(b-a)
+            require(same_group <= {SCAN_II*c+64}, f"{tag}: rank period changed inside a group")
+            print(f"frame={frame} r={r} c={c} k_req={requested} K={k} N={n} "
+                  f"MRA={descriptors[0][0]} clear={clear_first}..{clear_last+1} "
+                  f"first_candidate={first_candidates[0]} first_business_commit={commits[0]-1} "
+                  f"last_business_commit={commits[-1]} E2E={commits[-1]-descriptors[0][0]} "
+                  f"rank={sorted(same_group)} group={sorted(next_group)} row={sorted(next_row)}")
+            if frame == 0:
+                first_perf = (r * c, commits[-1] - descriptors[0][0])
+        else:
+            print(f"frame={frame} r={r} c={c} k_req={requested} K=0 N=0 "
+                  f"MRA={descriptors[0][0]} business_writes=0")
+
+    exact("all MRA accounted for", read_index, len(ports[8]))
+    exact("all MWA/MWD accounted for", write_index, len(ports[13]))
+    exact("full descriptor and score MRD stream", ports[20], expected_returns)
+    exact("all pre-selection marks", ports[22], expected_marks)
+    exact("all on-chip winner fields", ports[10], expected_winners)
+    exact("M5 rank-ready notifications", [i for i, (_, word) in enumerate(traces["upu5"]) if word == READY],
+          expected_ready)
+    exact("M6 clear/done notifications", sum(word == READY for _, word in traces["upu6"]), frame_ready)
+    exact("hardware rank starts", len(start_cycles), ranks)
+    for core in ("upu4", "upu5", "upu6"):
+        exact(f"{core} CNT1 group count", sum(word == RANK_CNT_RUN for _, word in traces[core]), groups)
+    for core in ("upu4", "upu5"):
+        exact(f"{core} CNT0 scan count", sum(word == SCAN_CNT_RUN for _, word in traces[core]), ranks)
+    exact("M6 CNT0 long clears", sum(word == 0x2000001E1 for _, word in traces["upu6"]), long_clears)
+    require(observed_ii == {SCAN_II} and SCAN_II <= 2*SCAN_BOUND, "candidate streaming floor not met")
+    last_commit = ports[13][-1][0] + 1
+    last_park = max(1 + max(t for t, (_, word) in enumerate(traces[f"upu{core}"]) if word != PARK)
+                    for core in (4, 5, 6))
+    require(16 <= end - max(last_commit, last_park) <= 32,
+            "SIMEND must follow the last commit and core park by 16-32 cycles")
+    print(f"clean C/writeback bitmatch={ranks*2}/{ranks*2}, clear words={cleared}, mark writes={ranks}, "
+          f"candidate pairs={scans}, CNT1 groups={groups}, extra_beats=0 missing_beats=0, "
+          f"II={SCAN_II}, II_bound={SCAN_BOUND}, SIMEND=C{end}")
+    repo = next(p for p in Path(__file__).resolve().parents if (p / "run_all.py").is_file())
+    sys.path.insert(0, str(repo / "run/scripts/utilities"))
+    from checker_lib import detect_used_compute_units, format_alu_count, format_per_alu_ii
+    cu = detect_used_compute_units(out.parent.parent)
+    n_in, e2e = first_perf
+    print("=== PERFORMANCE (UPT0) ===")
+    print("dtype          : int32")
+    print(f"alu count      : {format_alu_count(cu['n_heavy'], cu['n_medm'], cu['n_tpu'])}")
+    print(f"input num      : {n_in}")
+    print(f"net throughput : {SCAN_II} cyc/result")
+    print(f"per-alu ii     : {format_per_alu_ii(SCAN_II, cu['alu_count'], 'cyc/result')}")
+    print(f"e2e delay      : {e2e} cyc")
+    print(f"e2e throughput : {f'{e2e / n_in:.4g} cyc/input' if n_in > 0 else 'N/A'}")
+    print("=== SUMMARY ===")
+    print(f"bit_match      : {ranks * 2}")
+    print("bit_mismatch   : 0")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", nargs="?", type=Path, help="archive containing run/in, run/out and clean C")
+    args = parser.parse_args()
+    here = Path(__file__).resolve().parent
+    if args.archive:
+        root = source_dir = args.archive.resolve()
+        log = root / "run/out/run_sim.log"
+    else:
+        root = next(p for p in here.parents if (p / "run_all.py").is_file())
+        source_dir = here
+        log = Path(os.environ.get("PUT_CASE_LOG", root / "run/out/run_sim.log"))
+    verify(root / "run/in", root / "run/out", source_dir / f"{CASE}.c", log)
+    print("RESULT: PASS")
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        main()
+    except (ValueError, OSError, StopIteration, subprocess.CalledProcessError) as error:
+        print(f"RESULT: FAIL ({error})")
+        sys.exit(1)

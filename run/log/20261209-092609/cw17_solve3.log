@@ -1,0 +1,52 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw17_solve3
+
+@ 2. compiling sw 
+cp ./app/cw17_solve3/cw17_solve3.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw17_solve3/ref_out.hex ./run/out/ref_out.hex
+./app/cw17_solve3/cw17_solve3_check.py
+uctl IRAM=48/1024 targets=[]
+dsw IRAM=15/1024 targets=[]
+upu4 IRAM=422/1024 targets=[3, 16, 36, 68, 80, 89, 120, 122, 124, 133, 135, 144, 146, 166, 175, 203, 205, 214, 216, 230, 239, 265, 298, 305, 340, 360]
+upu5 IRAM=357/1024 targets=[3, 137, 212, 224, 258, 300]
+upu6 IRAM=259/1024 targets=[3, 162, 212, 220]
+upu7 IRAM=259/1024 targets=[3, 162, 212, 220]
+frame=0 pivots=[1, 2, 2] completed=3 status=0 MRA=169 commit=1141 e2e=972 x_writes=3
+staged_fp32=27/27 final_write=4/4 std_max_ulp=0 extra_beats=0 missing_beats=0 SIMEND=1
+=== PERFORMANCE (UPT0) ===
+dtype          : fp32
+core           : Medm/UPT0
+alu count       : 7 (3 FP32, 4 address or pivot control)
+input num       : 1
+net throughput  : 32 cyc/result
+per-alu ii      : 224 alu*cyc/result
+ii bound        : 20 cyc/column
+e2e delay       : 972 cyc (initial pivot MRA to final status commit)
+e2e throughput  : 972 cyc/input
+=== SUMMARY ===
+bit_match       : 4
+bit_mismatch    : 0
+RESULT          : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 6.1s  ; 5-check result: 0.2s  total: 6.3s
+check result: PASS
+

@@ -88,7 +88,7 @@ def words(anchor: Path, mem: str, upt: int = 0, index: int = 0) -> list[int]:
     prog = find_prog(anchor)
     data = section_bytes(prog.parent / _section_name(mem, upt, index))
     if data is None:
-        raise FileNotFoundError(f"prog.hex has no {mem} upt={upt_i} index={index}")
+        raise FileNotFoundError(f"prog.hex has no {mem} upt={upt} index={index}")
     return [int(item, 16) for item in data.decode("utf-8").split()]
 
 

@@ -1,0 +1,68 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih15_gemv
+
+@ 2. compiling sw 
+cp ./app/aih15_gemv/aih15_gemv.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+synth ah15_parameters.txt
+cp ./app/aih15_gemv/ref_out.hex ./run/out/ref_out.hex
+./app/aih15_gemv/ah15_gemv_check.py
+case artifacts : /tmp/u2-ppwmilpi/20261209-093438-465128
+ah15_gemv：FP32 16x16 GEMV（Heavy / UPT0）
+root           : /tmp/u2-ppwmilpi/20261209-093438-465128
+reference      : cmodel
+写入端点       : 业务写口地址/数据接受；不添加输出核验回读
+writeback      : True / {'output0/write_address': 16, 'output0/write_data': 16}
+
+=== cmodel vs UPU (Heavy / UPT0) ===
+ref : /tmp/u2-ppwmilpi/20261209-093438-465128/run/out/cmodel.hex (16 words)
+log : /tmp/u2-ppwmilpi/20261209-093438-465128/run/out/dsw_di3.log (16 vld=1 beats)
+compare_len : 16
+bit_match   : 16
+bit_mismatch: 0
+extra_beats : 0
+missing_beats: 0
+
+=== NUMERICAL (cmodel / standard C) ===
+model vs C bits: 0 differences
+UPU vs C bits  : 0 differences
+max abs error  : 0 (cmodel vs standard C)
+
+=== PERFORMANCE (Heavy / UPT0) ===
+upu count      : 3
+核型与分工     : 2 Heavy + 1 Medm，包含业务写地址核
+input num      : 256 products (16 outputs)
+net throughput : 9.062 cyc/product (write-data DI，按完整乘积数归一化)
+e2e start      : cyc=0 (uctl first inst after reset)
+e2e end        : cyc=2363 (last vld beat cyc=2363 最后业务写事务接受)
+e2e delay      : 2363 cycles
+e2e throughput : 9.23 cyc/product (e2e_delay / input_num)
+
+=== SUMMARY ===
+bit_match     : 16
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 15.6s  ; 5-check result: 0.5s  total: 16.2s
+check result: PASS
+

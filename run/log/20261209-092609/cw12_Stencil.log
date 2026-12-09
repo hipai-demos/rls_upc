@@ -1,0 +1,61 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw12_Stencil
+
+@ 2. compiling sw 
+cp ./app/cw12_Stencil/cw12_Stencil.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw12_Stencil/ref_out.hex ./run/out/ref_out.hex
+./app/cw12_Stencil/cw12_Stencil_check.py
+UCTL IRAM=27/1024 SIMEND=C550
+DSW IRAM=15/1024 static_routes={29: 3, 0: 21, 1: 21, 2: 1, 3: 0, 26: 7, 10: 20, 11: 2, 6: 11, 7: 10, 4: 6, 27: 5, 28: 4}
+H0 CP_IRAM=527/1024 DP_IRAM=36/1024
+H1 CP_IRAM=527/1024 DP_IRAM=46/1024
+H2 CP_IRAM=527/1024 DP_IRAM=45/1024
+H3 CP_IRAM=527/1024 DP_IRAM=45/1024
+M5 IRAM=527/1024 direct_targets=0
+group=0 shape=6x6 first_MRA=27 MB1_last_MRA=74 MB0_first_MRA=63 MB0_last_MRA=98 first_out_pair=105 last_out_pair=140 last_commit=141 e2e=114 II=1 frame_gap=NA MB1_reads=48 MB0_reads=36
+group=1 shape=8x8 first_MRA=103 MB1_last_MRA=182 MB0_first_MRA=141 MB0_last_MRA=204 first_out_pair=183 last_out_pair=246 last_commit=247 e2e=144 II=1 frame_gap=-38 MB1_reads=80 MB0_reads=64
+group=2 shape=1x1 first_MRA=209 MB1_last_MRA=209 MB0_first_MRA=239 MB0_last_MRA=239 first_out_pair=281 last_out_pair=281 last_commit=282 e2e=73 II=NA frame_gap=-38 MB1_reads=1 MB0_reads=1
+group=3 shape=1x63 first_MRA=244 MB1_last_MRA=306 MB0_first_MRA=274 MB0_last_MRA=336 first_out_pair=316 last_out_pair=378 last_commit=379 e2e=135 II=1 frame_gap=-38 MB1_reads=63 MB0_reads=63
+group=4 shape=7x5 first_MRA=341 MB1_last_MRA=385 MB0_first_MRA=376 MB0_last_MRA=410 first_out_pair=418 last_out_pair=452 last_commit=453 e2e=112 II=1 frame_gap=-38 MB1_reads=45 MB0_reads=35
+group=5 shape=33x1 first_MRA=415 MB1_last_MRA=449 MB0_first_MRA=447 MB0_last_MRA=479 first_out_pair=489 last_out_pair=521 last_commit=522 e2e=107 II=1 frame_gap=-38 MB1_reads=35 MB0_reads=33
+group=6 shape=0x8 business_reads=0 MB3_writes=0
+group=7 shape=2x0 business_reads=0 MB3_writes=0
+clean_C_vs_cmodel=232/232 ordered_add_stages=928/928 window_cells=232
+whole first_MRA=27 last_commit=522 whole_e2e=495
+MB2_partial_write_bitmatch=0/0 MB3_result_write_bitmatch=232/232 last_park=C526 quiet_cycles=24 extra_beats=0 missing_beats=0 SIMEND=1
+=== PERFORMANCE (6x6 / UPT0) ===
+dtype           : fp32
+core            : Mixed/UPT0
+alu count       : 6 (4H+1M: H0/H1 vertical, M5/H3 horizontal, H2 scale/write)
+input num       : 36
+net throughput  : 1 cyc/result (fused, zero row gap)
+per-alu ii      : 6 alu*cyc/result (fused)
+e2e delay       : 114 cyc (first vertical MRA to last MB3 commit)
+e2e throughput  : 3.167 cyc/input
+=== SUMMARY ===
+bit_match       : 232
+bit_mismatch    : 0
+RESULT          : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 2.9s  ; 5-check result: 0.2s  total: 3.2s
+check result: PASS
+

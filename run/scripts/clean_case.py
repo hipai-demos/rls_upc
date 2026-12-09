@@ -1,32 +1,12 @@
-"""Keep only the files a release case needs to replay hardware sim.
-
-A case is an app subdirectory that has <case>.hex. Symlinks are skipped.
-
-Kept, at the case root only:
-    *.c
-    *_check.py
-    <case>.hex
-    ref_out.hex
-
-Usage:
-    python clean_case.py
-    python clean_case.py l1_compute
-"""
+"""Clean generated reports and Python caches next to a release case's inputs."""
 from __future__ import annotations
 
 import shutil
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 APP = ROOT / "app"
-
-
-def keep(case: str, path: Path) -> bool:
-    name = path.name
-    if name == f"{case}.hex" or name.endswith(".c") or name.endswith("_check.py"):
-        return True
-    return name == "ref_out.hex"
 
 
 def case_dirs(only: str | None) -> list[Path]:
@@ -47,7 +27,7 @@ def case_dirs(only: str | None) -> list[Path]:
 def clean(folder: Path) -> tuple[list[str], list[str], list[str]]:
     kept, removed, failed = [], [], []
     for path in sorted(folder.iterdir(), key=lambda item: item.name):
-        if path.is_file() and not path.is_symlink() and keep(folder.name, path):
+        if path.name not in {"bitmatch.txt", "check_report.md", "__pycache__"}:
             kept.append(path.name)
             continue
         try:

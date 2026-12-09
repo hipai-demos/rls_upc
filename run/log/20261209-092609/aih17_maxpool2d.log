@@ -1,0 +1,66 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih17_maxpool2d
+
+@ 2. compiling sw 
+cp ./app/aih17_maxpool2d/aih17_maxpool2d.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+synth ah17_parameters.txt
+cp ./app/aih17_maxpool2d/ref_out.hex ./run/out/ref_out.hex
+./app/aih17_maxpool2d/ah17_maxpool2d_check.py
+case artifacts : /tmp/u2-q9xlxlbv/20261209-093442-070947
+ah17_maxpool2d：FP32 8x8 2x2 MaxPool，默认仅Medm/UPT1、七核、II=1
+root           : /tmp/u2-q9xlxlbv/20261209-093442-070947
+reference      : cmodel
+
+=== cmodel vs UPU (Medm / UPT1) ===
+compare_len : 16
+bit_match   : 16
+bit_mismatch: 0
+extra_beats : 0
+missing_beats: 0
+writeback   : True / {'output0/write_address': 16, 'output0/write_data': 16}
+input count : 64 / 64
+input II    : [1] cyc/value，target=1
+=== PERFORMANCE (Medm / UPT1) ===
+upu count      : 7
+核型与分工     : 4 Heavy + 3 Medm，原值读取直接业务写回，包含供址、比较、原值读取和业务写回
+input num      : 64 values (16 windows)
+net throughput : 1 cyc/input (结果流按64个原始输入归一化)
+e2e start      : cyc=0 (本UPT UCTL首指令)
+e2e end        : cyc=125 (沿既有业务写源接受端点)
+e2e delay      : 125 cycles
+e2e throughput : 1.953 cyc/input
+
+=== NUMERICAL (cmodel / standard C) ===
+model vs C bits: 0 differences
+UPU vs C bits  : 0 differences
+max abs error  : 0 (cmodel vs standard C)
+
+=== SUMMARY ===
+bit_match     : 16
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 1.7s  ; 5-check result: 0.5s  total: 2.3s
+check result: PASS
+

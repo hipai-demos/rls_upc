@@ -1,0 +1,58 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw11_SpMM
+
+@ 2. compiling sw 
+cp ./app/cw11_SpMM/cw11_SpMM.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw11_SpMM/ref_out.hex ./run/out/ref_out.hex
+./app/cw11_SpMM/cw11_SpMM_check.py
+uctl IRAM=73/1024 absolute=[] relative=[]
+dsw IRAM=15/1024 absolute=[] relative=[]
+upu4 IRAM=333/1024 absolute=[3, 35, 47, 57, 70, 97, 104, 142, 155, 160, 168] relative=[99]
+upu5 IRAM=197/1024 absolute=[3, 28, 66, 68, 69, 79, 81, 94, 101, 104, 111, 113] relative=[82]
+upu6 IRAM=131/1024 absolute=[3, 48, 50, 51, 65, 67, 68, 84, 90, 92, 93, 95] relative=[]
+upu7 IRAM=147/1024 absolute=[3, 52, 54, 55, 57] relative=[]
+default m=3 k=4 n=3 groups=6 CSR=10 B/MAC=15 C=9 start=169 commit=699 e2e=530 II=2
+one-wrap m=1 k=1 n=1 groups=1 CSR=1 B/MAC=1 C=1 start=1076 commit=1174 e2e=98 II=-
+offset-empty m=4 k=3 n=5 groups=12 CSR=15 B/MAC=25 C=20 start=1443 commit=2414 e2e=971 II=2
+long-65 m=1 k=4 n=2 groups=1 CSR=65 B/MAC=130 C=2 start=3050 commit=3277 e2e=227 II=2
+wide-33 m=1 k=3 n=33 groups=17 CSR=51 B/MAC=99 C=33 start=3607 commit=4871 e2e=1264 II=2
+zero-m m=0 k=0 n=3 groups=0 CSR=0 B/MAC=0 C=0 start=5364 commit=- e2e=- II=-
+zero-n m=3 k=0 n=0 groups=0 CSR=0 B/MAC=0 C=0 start=5561 commit=- e2e=- II=-
+negative-n m=1 k=0 n=-7 groups=0 CSR=0 B/MAC=0 C=0 start=5758 commit=- e2e=- II=-
+negative-m m=-2 k=0 n=3 groups=0 CSR=0 B/MAC=0 C=0 start=5955 commit=- e2e=- II=-
+9 frames; CSR pairs=142; true B reads and MACs=270; write bitmatch=65/65; extra_beats=0 missing_beats=0; steady II=2 cycles/term (113 intervals); SIMEND=C5995
+=== PERFORMANCE (UPT0) ===
+dtype          : int32
+alu count      : 8 (0 Heavy + 4 Medm; 4 UPU cores)
+input num      : 15
+net throughput : 2 cyc/product
+per-alu ii     : 16 alu*cyc/product
+e2e delay      : 530 cyc
+e2e throughput : 35.33 cyc/product
+=== SUMMARY ===
+bit_match      : 65
+bit_mismatch   : 0
+RESULT         : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 30.0s  ; 5-check result: 0.2s  total: 30.3s
+check result: PASS
+

@@ -1,0 +1,65 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: coremark_full
+
+@ 2. compiling sw 
+cp ./app/coremark_full/coremark_full.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+ensure_uasm_side: no side files in this release for coremark_full
+cp ./app/coremark_full/ref_out.hex ./run/out/ref_out.hex
+./app/coremark_full/coremark_full_check.py
+release: no .v in this package, skip stub gate (<rls_upc>/app/benchmark/CoreMark/full/coremark_full.v)
+golden add=81 mul=81 vect=9 gemm=81
+add0 0x0000009c mul0 0x00005d3c
+vect 0xff2299b6 0xff7158fa 0xff63b9e6 0xff561ad2 0xff487bbe 0xff3adcaa 0xff2d3d96 0xff1f9e82 0xff11ff6e
+gemm0-3 0x003c7e0a 0x000e917a 0xffff15be 0xffe1598a
+stream dsw_do28.log commits=456
+head 0x99@25 0x9c@26 0x9f@27 0xa5@28 0xb9@29 0x11b@30 0x175@31 0x157@32
+phase add: 81/81 at commit 1 cyc 26..106 net=1
+phase mul: 81/81 at commit 83 cyc 135..215 net=1
+phase vect: 9/9 at commit 165 cyc 255..335 net=10
+phase gemm: 81/81 at commit 174 cyc 366..1166 net=10
+phase restore: 81/81 at commit 256 cyc 1208..1288 net=1
+phase be: 9/9 0x1134@1658 0xf1d@2022 0x142d@2386 0x1b6c@2750 0x144f@3114 0x13a6@3478 0x7c3@3842 0x1115@4206 0x15d3@4570
+phase sum: mul 0x032a at commit 454 cyc 4673
+phase sum: be 0x005a at commit 455 cyc 4691
+matrix_sum     : mul=0x032a vect=0x0049 gemm=0x0040 bitextract=0x032a
+crc feed       : UPU mul 81, UPU vect 9 with mul_const tail, UPU gemm 81, host bitextract 81
+crc matrix_test(0x99) : 0x9ff5
+crc upu        : 0x9ff5
+crc compare    : MATCH
+crcmatrix      : 0x1fd7 (first core_bench_matrix in the list run, not matrix_test)
+not on UPU     : matrix_sum vect/gemm (gemm needs signed SLT), crcmatrix 1fd7
+=== SUMMARY ===
+RESULT: PASS
+bitmatch        : add 81/81  mul 81/81  vect 9/9  gemm 81/81  restore 81/81  be 9/9  sum mul  sum be
+deferred        : matrix_sum vect/gemm (gemm needs signed SLT), crcmatrix 1fd7
+e2e delay      : 1168 cycles
+e2e start      : cyc=0
+e2e end        : cyc=1168
+net add      : 1 cyc/result
+net mul      : 1 cyc/result
+net vect     : 10 cyc/result
+net gemm     : 10 cyc/result
+net restore  : 1 cyc/result
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 41.2s  ; 5-check result: 0.1s  total: 41.4s
+check result: PASS
+

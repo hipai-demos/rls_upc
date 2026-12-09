@@ -1,0 +1,53 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw27_rle2DEncode
+
+@ 2. compiling sw 
+cp ./app/cw27_rle2DEncode/cw27_rle2DEncode.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw27_rle2DEncode/ref_out.hex ./run/out/ref_out.hex
+./app/cw27_rle2DEncode/cw27_rle2DEncode_check.py
+uctl IRAM=14/1024 max_absolute=-
+dsw IRAM=15/1024 max_absolute=-
+upu4_cp IRAM=1/1024 max_absolute=-
+upu5_cp IRAM=23/1024 max_absolute=19
+upu6_cp IRAM=213/1024 max_absolute=197
+upu7_cp IRAM=20/1024 max_absolute=15
+row=0 P=2 scan=92..101 gather=[146, 160] Y_commit=130..176
+row=1 P=1 scan=185..194 gather=[239] Y_commit=223..255
+row=2 P=4 scan=264..273 gather=[318, 332, 346, 360] Y_commit=302..376
+frame h=3 w=4 cap=32 first=92 Y_commit=376 RET_commit=400 E2E=284 RET_E2E=308 ret=17 scan_pixels=12 gather_reads=7 scan_intervals=9 run_intervals=4
+clean C output bitmatch=17/17, paired writes=18, extra_beats=0 missing_beats=0, SIMEND=C424
+=== PERFORMANCE (UPT0) ===
+dtype          : int32
+alu count      : 6 (0 Heavy + 3 Medm; 3 UPU cores)
+input num      : 12
+net throughput : 3 cyc/result
+per-alu ii     : 18 alu*cyc/result
+e2e delay      : 284 cyc
+e2e throughput : 23.67 cyc/input
+=== SUMMARY ===
+bit_match      : 17
+bit_mismatch   : 0
+RESULT: PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 2.3s  ; 5-check result: 0.1s  total: 2.4s
+check result: PASS
+

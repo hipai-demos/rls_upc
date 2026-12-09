@@ -1,0 +1,68 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih10_transpose
+
+@ 2. compiling sw 
+cp ./app/aih10_transpose/aih10_transpose.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+synth ah10_parameters.txt
+cp ./app/aih10_transpose/ref_out.hex ./run/out/ref_out.hex
+./app/aih10_transpose/ah10_transpose_check.py
+case artifacts : /tmp/u2-18gqgybm/20261209-093345-548727
+ah10_transpose：FP32 32x32转置（Heavy / UPT0）
+root           : /tmp/u2-18gqgybm/20261209-093345-548727
+reference      : cmodel
+写入端点       : 业务写口地址/数据接受；不添加输出核验回读
+writeback      : True / {'output0/write_address': 1024, 'output0/write_data': 1024}
+
+=== cmodel vs UPU (Heavy / UPT0) ===
+ref : /tmp/u2-18gqgybm/20261209-093345-548727/run/out/cmodel.hex (1024 words)
+log : /tmp/u2-18gqgybm/20261209-093345-548727/run/out/dsw_di20.log (1024 vld=1 beats)
+compare_len : 1024
+bit_match   : 1024
+bit_mismatch: 0
+extra_beats : 0
+missing_beats: 0
+
+=== NUMERICAL (cmodel / standard C) ===
+model vs C bits: 0 differences
+UPU vs C bits  : 0 differences
+max abs error  : 0 (cmodel vs standard C)
+
+=== PERFORMANCE (Heavy / UPT0) ===
+upu count      : 2
+核型与分工     : 1 Heavy + 1 Medm，包含业务写地址核
+input num      : 1024
+net throughput : 1.424 cyc/result (write-data DI)
+e2e start      : cyc=0 (uctl first inst after reset)
+e2e end        : cyc=1501 (last vld beat cyc=1501 最后业务写事务接受)
+e2e delay      : 1501 cycles
+e2e throughput : 1.466 cyc/input (e2e_delay / input_num)
+
+=== SUMMARY ===
+bit_match     : 1024
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 9.7s  ; 5-check result: 0.5s  total: 10.2s
+check result: PASS
+

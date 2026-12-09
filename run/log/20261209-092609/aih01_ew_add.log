@@ -1,0 +1,94 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih01_ew_add
+
+@ 2. compiling sw 
+cp ./app/aih01_ew_add/aih01_ew_add.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp uasm_ref ah01_parameters.txt
+cp ./app/aih01_ew_add/ref_out.hex ./run/out/ref_out.hex
+./app/aih01_ew_add/ah01_ew_add_check.py
+case artifacts : <rls_upc>/run/compiler-ai/aihot/ah01_ew_add/20261209-093253-219903
+ah01_ew_add：FP32 加法，Heavy/Medm/Full 三套完整 UDM 写回
+root           : <rls_upc>/run/compiler-ai/aihot/ah01_ew_add/20261209-093253-219903
+运行方式       : 检查公共流程的本次装配与仿真产物
+reference      : cmodel；标准 C 误差单独报告
+
+=== PERFORMANCE (Heavy / UPT0) ===
+dtype          : fp32
+alu count      : 2 (2 Heavy + 0 Medm; 2 UPU cores)
+核型与分工     : Heavy核心数据流，核数包含地址辅助核
+input num      : 64 (本例原始输入工作量)
+net throughput : 1 cyc/result
+per-alu ii     : 2 alu*cyc/result
+统计口径       : 单路为相邻有效结果平均间隔；并行路为有效写数据窗拍数/完整结果数
+各路固定间隔   : 1
+e2e start      : 0 (UCTL 复位后首指令)
+e2e end        : 96 (最后一笔业务写地址/数据被接受)
+e2e delay      : 96 cycles
+e2e throughput : 1.5 cyc/input (delay / input num)
+bitmatch       : 64/64；PASS
+标准 C 位差异  : 0
+标准 C 最大误差: 0
+
+=== PERFORMANCE (Medm / UPT1) ===
+dtype          : fp32
+alu count      : 4 (0 Heavy + 2 Medm; 2 UPU cores)
+核型与分工     : Medm核心数据流，核数包含地址辅助核
+input num      : 64 (本例原始输入工作量)
+net throughput : 1 cyc/result
+per-alu ii     : 4 alu*cyc/result
+统计口径       : 单路为相邻有效结果平均间隔；并行路为有效写数据窗拍数/完整结果数
+各路固定间隔   : 1
+e2e start      : 0 (UCTL 复位后首指令)
+e2e end        : 100 (最后一笔业务写地址/数据被接受)
+e2e delay      : 100 cycles
+e2e throughput : 1.562 cyc/input (delay / input num)
+bitmatch       : 64/64；PASS
+标准 C 位差异  : 0
+标准 C 最大误差: 0
+
+=== PERFORMANCE (Full / UPT2) ===
+dtype          : fp32
+alu count      : 12 (4 Heavy + 4 Medm; 8 UPU cores)
+核型与分工     : 4 Heavy + 4 Medm，4路计算/访存
+input num      : 64 (本例原始输入工作量)
+net throughput : 0.25 cyc/result
+per-alu ii     : 3 alu*cyc/result
+统计口径       : 单路为相邻有效结果平均间隔；并行路为有效写数据窗拍数/完整结果数
+各路固定间隔   : 1, 1, 1, 1
+e2e start      : 0 (UCTL 复位后首指令)
+e2e end        : 50 (最后一笔业务写地址/数据被接受)
+e2e delay      : 50 cycles
+e2e throughput : 0.7812 cyc/input (delay / input num)
+bitmatch       : 64/64；PASS
+标准 C 位差异  : 0
+标准 C 最大误差: 0
+
+=== SUMMARY ===
+bit_match     : 192
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 0.8s  ; 5-check result: 0.5s  total: 1.3s
+check result: PASS
+

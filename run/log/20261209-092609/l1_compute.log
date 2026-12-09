@@ -1,0 +1,73 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: l1_compute
+
+@ 2. compiling sw 
+cp ./app/l1_compute/l1_compute.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/l1_compute/ref_out.hex ./run/out/ref_out.hex
+./app/l1_compute/l1_compute_check.py
+l1_compute：同次Heavy/UPT0 + Medm/UPT1，N=16，seed=0
+root: <rls_upc>
+Heavy / UPT0：独立C、16读请求/返回、四路分量、16结果/写地址及一次返回16全部一致；均ready=1。
+Heavy / UPT0：写地址/数据逐项同周期接受；WS_SIMEND=180，日志尾部=191。
+=== PERFORMANCE (Heavy / UPT0) ===
+upu count      : 4
+input num      : 16
+result cycles  : 41..56
+net throughput : 1 cyc/result
+write cycles   : 41..56 (与结果逐周期对齐)
+read/write overlap: 0 cycles
+e2e start      : cyc=0 (UCTL首指令)
+e2e end        : cyc=56 (末对MWA/MWD均接受)
+e2e delay      : 56 cycles
+e2e throughput : 3.5 cyc/input
+device return  : cyc=67, value=16
+completion     : 67 cycles (到返回值发布)
+legacy result  : 58 cycles (末结果+2旧统计)
+
+Medm / UPT1：独立C、16读请求/返回、四路分量、16结果/写地址及一次返回16全部一致；均ready=1。
+Medm / UPT1：写地址/数据逐项同周期接受；WS_SIMEND=180，日志尾部=191。
+=== PERFORMANCE (Medm / UPT1) ===
+upu count      : 4
+input num      : 16
+result cycles  : 30..45
+net throughput : 1 cyc/result
+write cycles   : 30..45 (与结果逐周期对齐)
+read/write overlap: 0 cycles
+e2e start      : cyc=0 (UCTL首指令)
+e2e end        : cyc=45 (末对MWA/MWD均接受)
+e2e delay      : 45 cycles
+e2e throughput : 2.812 cyc/input
+device return  : cyc=66, value=16
+completion     : 66 cycles (到返回值发布)
+legacy result  : 47 cycles (末结果+2旧统计)
+
+=== SUMMARY ===
+channels      : 2
+bit_match     : 32
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 1.1s  ; 5-check result: 0.1s  total: 1.3s
+check result: PASS
+

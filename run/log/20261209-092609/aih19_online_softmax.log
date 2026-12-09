@@ -1,0 +1,41 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih19_online_softmax
+
+@ 2. compiling sw 
+cp ./app/aih19_online_softmax/aih19_online_softmax.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp uasm_ref ah19_online_softmax_layout.txt
+cp ./app/aih19_online_softmax/ref_out.hex ./run/out/ref_out.hex
+./app/aih19_online_softmax/ah19_online_softmax_check.py
+ah19_online_softmax 纯 Heavy
+dtype          : fp32
+UPT0           : C=2 input=64 T=584 ALU_II=18.25 steady=None max_abs_err=1.49011612e-08 ULP=4
+UPT1           : C=4 input=128 T=584 ALU_II=18.25 steady=None max_abs_err=1.49011612e-08 ULP=4
+alu count      : 2 (UPT0)
+input num      : 64
+per-alu ii     : 18.25 alu*cyc/input
+e2e delay      : 584 cycles
+e2e throughput : 9.125 cyc/input
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 10.7s  ; 5-check result: 0.5s  total: 11.3s
+check result: PASS
+

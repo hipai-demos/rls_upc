@@ -1,0 +1,55 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih27_mha_prefill
+
+@ 2. compiling sw 
+cp ./app/aih27_mha_prefill/aih27_mha_prefill.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp uasm_ref formal_budget.json
+./app/aih27_mha_prefill/ah27_mha_prefill_check.py
+RUN_DIR: <rls_upc>/run/compiler-ai/aihot/aih27_mha_prefill/20261209-093759-913528-public-regular
+ah27_mha_prefill：冻结整数MHA Prefill，单UPT业务回归
+root           : <rls_upc>/run/compiler-ai/aihot/aih27_mha_prefill/20261209-093759-913528-public-regular
+运行方式       : 公共.vrl产物的业务回归检查，不另起仿真
+reference      : 独立整数C；最终y和KV缓存结果、地址/数量/写回配对
+调试诊断       : 未观测9项、已观测失败0项；保留报告明细，不作为回归门槛
+
+=== PERFORMANCE (Heavy / UPT0) ===
+dtype          : int32
+alu count      : 12 (4 Heavy + 4 Medm; 8 UPU cores; 1 TPU)
+核型与分工     : 4 Heavy + 4 Native；另有1 TPU，不计入UPU数量
+input num      : 35072 products (因果MHA Prefill业务乘积)
+net throughput : 0.02292 cyc/product (最终y写请求区间，按业务乘积归一化)
+per-alu ii     : 0.2751 alu*cyc/product
+e2e start      : 0 (公共模型时钟原点)
+e2e end        : 7813 (末次y业务写请求，公共cyc)
+e2e delay      : 7813 cycles
+e2e throughput : 0.2228 cyc/product (e2e delay / products)
+
+=== SUMMARY ===
+bit_match     : 256
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 41.8s  ; 5-check result: 2.0s  total: 43.9s
+check result: PASS
+

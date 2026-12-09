@@ -1,0 +1,57 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: ts150_vdotr
+
+@ 2. compiling sw 
+cp ./app/ts150_vdotr/ts150_vdotr.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp uasm_ref ts150_vdotr_parameters.txt
+./app/ts150_vdotr/ts150_vdotr_check.py
+========================================================================
+ts150_vdotr 检查报告  (N=160, FP32 dot product reduction)
+root           : <rls_upc>
+
+=== PERFORMANCE (Heavy / UPT0) ===
+core           : Heavy
+dtype          : fp32
+alu count      : 2 (2 Heavy + 0 Medm; 2 UPU cores)
+input num      : 160 (本例原始输入向量长度)
+net throughput : 1 cyc/input
+per-alu ii     : 2 alu*cyc/input
+e2e start      : 0 (本UPT UCTL首条指令周期)
+e2e end        : 230 (末笔业务写MWA/MWD握手完成周期)
+e2e delay      : 231 cycles
+e2e throughput : 1.444 cyc/input (e2e delay / input num)
+got_dot        : 0x42efc000 (119.875)
+tree_ref       : 0x42efc000 (119.875)
+serial_ref     : 0x42efc000 (119.875)  ulp_vs_serial=0
+beats          : MRA=160  PROD=160  MWA=1  MWD=1
+
+=== SUMMARY ===
+bit_match      : 1
+bit_mismatch   : 0
+extra_beats    : 0
+missing_beats  : 0
+RESULT         : PASS
+========================================================================
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 1.6s  ; 5-check result: 0.4s  total: 2.1s
+check result: PASS
+

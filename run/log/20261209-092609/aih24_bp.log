@@ -1,0 +1,57 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih24_bp
+
+@ 2. compiling sw 
+cp ./app/aih24_bp/aih24_bp.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+load aih24 plan for the frozen program image
+cp ./app/aih24_bp/ref_out.hex ./run/out/ref_out.hex
+./app/aih24_bp/ah24_bp_check.py
+ah24_bp：M=8 K=16 N=8，软件定浮点+整数TPU，overlap
+root           : /tmp/u2-z33te1ev/20261209-093656-320038-public
+bit_match      : 256 / 256
+extra_beats    : 0
+missing_beats  : 0
+failed checks  : []
+=== NUMERICAL (quantized cmodel / standard C) ===
+max abs error  : 0
+error bound    : True
+=== PERFORMANCE (TPU / UPT0) ===
+upu count      : 8 (4 Heavy + 4 Medm；另用1 TPU)
+input num      : 2048 products (256 outputs)
+net throughput : 0.1676 cyc/product
+e2e start      : cyc=0 (UCTL首指令)
+e2e end        : cyc=998 (原生DSW写请求日志末项)
+e2e delay      : 998 cycles
+e2e throughput : 0.4873 cyc/product
+TPU steady     : 16 MAC/cycle, 2 windows; checked=True
+matrix windows : [{'matrix': 'dX', 'active_cycles': 64, 'full_window_cycles': 64, 'full_window_mac_per_cycle': 16.0}, {'matrix': 'dW', 'active_cycles': 64, 'full_window_cycles': 64, 'full_window_mac_per_cycle': 16.0}] (含块间等待)
+overlap windows: {'dX_quantize_X_cycles': 20, 'dW_restore_dX_cycles': 15} (输入至输出的流水活动窗口交集)
+=== SUMMARY ===
+bit_match     : 256
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 5.7s  ; 5-check result: 0.6s  total: 6.4s
+check result: PASS
+

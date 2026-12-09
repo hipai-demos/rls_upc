@@ -1,0 +1,76 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih06_argmax
+
+@ 2. compiling sw 
+cp ./app/aih06_argmax/aih06_argmax.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+synth ah06_parameters.txt
+synth ah06_variant_parameters.txt
+cp ./app/aih06_argmax/ref_out.hex ./run/out/ref_out.hex
+./app/aih06_argmax/ah06_argmax_check.py
+case artifacts : /tmp/u2-6kw45p8l/20261209-093310-469602
+ah06_argmax：FP32 8x8行Argmax（Medm / UPT1）
+root           : /tmp/u2-6kw45p8l/20261209-093310-469602
+reference      : cmodel
+写入端点       : 业务写口地址/数据接受；不添加输出核验回读
+writeback      : True / {'output0/write_address': 8, 'output0/write_data': 8}
+input/core II  : 1 / 1 cyc/input
+
+=== cmodel vs UPU (Medm / UPT1) ===
+ref : /tmp/u2-6kw45p8l/20261209-093310-469602/run/out/cmodel.hex (8 words)
+log : /tmp/u2-6kw45p8l/20261209-093310-469602/run/out/upt1_dsw_di13.log (8 vld=1 beats)
+compare_len : 8
+bit_match   : 8
+bit_mismatch: 0
+extra_beats : 0
+missing_beats: 0
+
+=== NUMERICAL (cmodel / standard C) ===
+model vs C bits: 0 differences
+UPU vs C bits  : 0 differences
+max abs error  : 0 (cmodel vs standard C)
+
+=== PERFORMANCE (Medm / UPT1) ===
+upu count      : 6
+核型与分工     : 3 Heavy + 3 Medm
+input num      : 64 (8x8 -> 8 indices)
+net throughput : 1 cyc/input (write-data DI，按原始输入数归一化)
+e2e start      : cyc=0 (uctl first inst after reset)
+e2e end        : cyc=114 (last vld beat cyc=114 最后业务写事务接受)
+e2e delay      : 114 cycles
+e2e throughput : 1.781 cyc/input (e2e_delay / input_num)
+
+=== SUMMARY ===
+bit_match     : 8
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+subcheck      : PASS
+=== SUMMARY ===
+bit_match     : 8
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 1.8s  ; 5-check result: 0.5s  total: 2.4s
+check result: PASS
+

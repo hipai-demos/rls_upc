@@ -1,0 +1,57 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw03_l1_relu
+
+@ 2. compiling sw 
+cp ./app/cw03_l1_relu/cw03_l1_relu.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw03_l1_relu/ref_out.hex ./run/out/ref_out.hex
+./app/cw03_l1_relu/cw03_l1_relu_check.py
+UCTL IRAM=27/1024 SIMEND=C268
+DSW IRAM=15/1024 static_routes={26: 0, 28: 1, 27: 2, 0: 20}
+upu0 CP_IRAM=68/1024 DP_IRAM=16/1024 CNT0=[(22, 47), (27, 13), (22, 46), (27, 13), (47, 12), (61, 9)]
+upu1 CP_IRAM=40/1024 DP_IRAM=10/1024 CNT0=[(22, 64), (22, 63), (22, 1), (22, 4)]
+last_commit=244 last_park=C242 SIMEND=C268
+group=0 n=64 first_MRA=32 last_MRA=95 first_pair=49 last_pair=112 last_commit=113 e2e=81 read_gaps=[1] write_gaps=[1] intervals=63 skew=17
+group=1 n=63 first_MRA=117 last_MRA=179 first_pair=134 last_pair=196 last_commit=197 e2e=80 read_gaps=[1] write_gaps=[1] intervals=62 skew=17
+group=2 n=1 first_MRA=201 last_MRA=201 first_pair=218 last_pair=218 last_commit=219 e2e=18 read_gaps=[] write_gaps=[] intervals=0 skew=17
+group=3 n=0 reads=0 writes=0
+group=4 n=4 first_MRA=223 last_MRA=226 first_pair=240 last_pair=243 last_commit=244 e2e=21 read_gaps=[1] write_gaps=[1] intervals=3 skew=17
+group=5 n=-3 reads=0 writes=0
+whole first_MRA=32 last_commit=244 e2e=212
+write_bitmatch=132/132 extra_beats=0 missing_beats=0 stalled_business_beats=0 SIMEND=1
+=== PERFORMANCE (Heavy / UPT0, N=64) ===
+dtype           : int32
+core            : Heavy/UPT0
+alu count       : 2 (2 Heavy: H0 read and ReLU, H1 write address)
+input num       : 64
+net throughput  : 1 cyc/result
+per-alu ii      : 2 alu*cyc/result
+ii bound        : 1 cyc/result
+e2e delay       : 81 cyc (first MRA to last MB2 commit)
+e2e throughput  : 1.266 cyc/input
+=== SUMMARY ===
+bit_match       : 132
+bit_mismatch    : 0
+RESULT          : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 1.6s  ; 5-check result: 0.1s  total: 1.7s
+check result: PASS
+

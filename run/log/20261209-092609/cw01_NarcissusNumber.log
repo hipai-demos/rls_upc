@@ -1,0 +1,57 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw01_NarcissusNumber
+
+@ 2. compiling sw 
+cp ./app/cw01_NarcissusNumber/cw01_NarcissusNumber.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw01_NarcissusNumber/ref_out.hex ./run/out/ref_out.hex
+./app/cw01_NarcissusNumber/cw01_NarcissusNumber_check.py
+upu0 CP_IRAM=80/1024 DP_IRAM=29/1024
+upu1 CP_IRAM=131/1024 DP_IRAM=54/1024
+upu2 CP_IRAM=156/1024 DP_IRAM=54/1024
+upu3 CP_IRAM=151/1024 DP_IRAM=54/1024
+uctl IRAM=42/1024 targets=[]
+dsw IRAM=15/1024 targets=[]
+upu4 IRAM=52/1024 targets=[3, 30, 34, 35, 40]
+upu5 IRAM=102/1024 targets=[3, 30, 34, 35, 45, 56, 60, 84]
+frame=0 cap=8 count=4 array_writes=4 first_MRA=59 first_pjk=76 last_pjk=175 last_pair=300 last_commit=301 e2e=242 II=0.1111
+frame=1 cap=2 count=4 array_writes=2 first_MRA=322 first_pjk=339 last_pjk=438 last_pair=563 last_commit=564 e2e=242 II=0.1111
+frame=2 cap=0 count=4 array_writes=0 first_MRA=585 first_pjk=602 last_pjk=701 last_pair=826 last_commit=827 e2e=242 II=0.1111
+last_commit=C827 last_park=C829 SIMEND=C853
+candidates=2700/2700 (3x100 multicast x 9 lanes) write_bitmatch=9/9 extra_beats=0 missing_beats=0 SIMEND=1
+=== PERFORMANCE (UPT0) ===
+dtype           : int32
+core            : Mixed/UPT0
+alu count       : 8 (4 Heavy + 2 Medm; 6 UPU cores: H0 p(j,k)+MRA, H1..H3 i=1..6, M4 i=7..8, M5 i=9+gate+writer)
+input num       : 900
+net throughput  : 0.1111 cyc/candidate
+per-alu ii      : 0.8889 alu*cyc/candidate
+ii bound        : 0.1111 cyc/candidate (for this 9-lane mapping)
+e2e delay       : 242 cyc (cap MRA to count SRAM commit)
+e2e throughput  : 0.2689 cyc/input
+=== SUMMARY ===
+bit_match       : 9
+bit_mismatch    : 0
+RESULT          : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 4.4s  ; 5-check result: 0.2s  total: 4.6s
+check result: PASS
+

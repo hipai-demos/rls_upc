@@ -14,6 +14,9 @@ import os
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "run" / "scripts"))
+from release_bitmatch import load_commits
+
 
 ROOT = Path(__file__).resolve().parents[2]  # release app/<case> -> user_hipai_upc
 OUT = ROOT / "run" / "out"
@@ -42,25 +45,10 @@ def read_hex(path: Path) -> list[int]:
 
 
 def read_commits(path: Path) -> list[tuple[int, int]]:
-    if not path.is_file():
-        fail(f"missing file: {path.relative_to(ROOT)}")
-    commits: list[tuple[int, int]] = []
-    for lineno, raw in enumerate(path.read_text(encoding="ascii").splitlines(), 1):
-        text = raw.strip()
-        if not text or text.startswith("#"):
-            continue
-        fields = text.split()
-        if len(fields) != 4:
-            fail(f"bad DSW row at {path.name}:{lineno}: {text}")
-        cyc_s, vld, data_s, rdy = fields
-        if vld == "1" and rdy == "1":
-            if any(ch in data_s.lower() for ch in "xz"):
-                fail(f"unknown committed data at {path.name}:{lineno}: {data_s}")
-            try:
-                commits.append((int(cyc_s), int(data_s, 16)))
-            except ValueError:
-                fail(f"invalid committed row at {path.name}:{lineno}: {text}")
-    return commits
+    try:
+        return load_commits(path, allow_wait=True)
+    except (OSError, ValueError) as error:
+        fail(str(error))
 
 
 def require_count(label: str, values: list[object], expected: int) -> None:
@@ -228,6 +216,7 @@ def main() -> int:
             print(f"  ... ({len(mismatches) - len(show)} more)")
         print("")
     print(f"input num      : {n}")
+    print("=== SUMMARY ===")
     print(f"bit_match     : {match_count}")
     print(f"bit_mismatch  : {len(mismatches)}")
     print("RESULT: PASS" if not mismatches else "RESULT: FAIL")

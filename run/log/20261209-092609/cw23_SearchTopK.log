@@ -1,0 +1,49 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw23_SearchTopK
+
+@ 2. compiling sw 
+cp ./app/cw23_SearchTopK/cw23_SearchTopK.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw23_SearchTopK/ref_out.hex ./run/out/ref_out.hex
+./app/cw23_SearchTopK/cw23_SearchTopK_check.py
+uctl IRAM=28/1024 absolute=[] relative=[]
+dsw IRAM=15/1024 absolute=[] relative=[]
+upu4 IRAM=212/1024 absolute=[3, 37, 39, 64, 65, 79, 80, 96, 106, 113, 168, 185, 186, 191] relative=[]
+upu5 IRAM=203/1024 absolute=[3, 37, 39, 60, 61, 75, 76, 92, 109, 112, 114, 116, 117, 119, 121, 169, 186, 187, 190] relative=[]
+upu6 IRAM=226/1024 absolute=[3, 37, 39, 82, 86, 94, 103, 104, 118, 119, 135, 179, 196, 197, 206] relative=[]
+frame=0 r=2 c=6 k_req=3 K=3 N=12 MRA=76 clear=137..149 first_candidate=196 first_business_commit=264 last_business_commit=838 E2E=762 rank=[106] group=[] row=[149]
+clean C/writeback bitmatch=12/12, clear words=12, mark writes=6, candidate pairs=36, CNT1 groups=2, extra_beats=0 missing_beats=0, II=7, II_bound=6, SIMEND=C907
+=== PERFORMANCE (UPT0) ===
+dtype          : int32
+alu count      : 6 (0 Heavy + 3 Medm; 3 UPU cores)
+input num      : 12
+net throughput : 7 cyc/result
+per-alu ii     : 42 alu*cyc/result
+e2e delay      : 762 cyc
+e2e throughput : 63.5 cyc/input
+=== SUMMARY ===
+bit_match      : 12
+bit_mismatch   : 0
+RESULT: PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 4.7s  ; 5-check result: 0.1s  total: 4.9s
+check result: PASS
+

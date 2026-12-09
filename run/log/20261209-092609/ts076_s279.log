@@ -1,0 +1,55 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: ts076_s279
+
+@ 2. compiling sw 
+cp ./app/ts076_s279/ts076_s279.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp uasm_ref ts076_s279_parameters.txt
+./app/ts076_s279/ts076_s279_check.py
+========================================================================
+ts076_s279 检查报告  (N=160, Branchless if-conversion 6-Pass Spatial Pipeline)
+root           : <rls_upc>
+
+=== PERFORMANCE (Heavy(4) / UPT0) ===
+core           : Heavy
+dtype          : fp32
+alu count      : 4 (4 Heavy + 0 Medm; 4 UPU cores)
+input num      : 160 (本例原始输入元素数)
+net throughput : 6 cyc/result (6-pass sum)
+per-alu ii     : 24 alu*cyc/result
+e2e start      : 0 (本UPT UCTL首条指令周期)
+e2e end        : 1340 (末笔业务写MWA/MWD握手完成周期)
+e2e delay      : 1341 cycles
+e2e throughput : 8.381 cyc/input (e2e delay / input num)
+p8_writes      : 960/960 (6 passes)  max_ulp_vs_stdC=0
+cmodel_bitmatch: a(160/160), b(160/160), c(160/160)  0-bit diff
+
+=== SUMMARY ===
+bit_match      : 480
+bit_mismatch   : 0
+extra_beats    : 0
+missing_beats  : 0
+RESULT         : PASS
+========================================================================
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 7.0s  ; 5-check result: 0.4s  total: 7.5s
+check result: PASS
+

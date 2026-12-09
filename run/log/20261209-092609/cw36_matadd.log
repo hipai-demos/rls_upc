@@ -1,0 +1,55 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw36_matadd
+
+@ 2. compiling sw 
+cp ./app/cw36_matadd/cw36_matadd.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw36_matadd/ref_out.hex ./run/out/ref_out.hex
+./app/cw36_matadd/cw36_matadd_check.py
+UCTL IRAM=27/1024 SIMEND=C174
+DSW IRAM=15/1024 static_routes={26: 0, 27: 2, 28: 1, 0: 20, 1: 21}
+upu0 CP_IRAM=28/1024 DP_IRAM=10/1024 CNT0=[(7, 64), (7, 16), (7, 1)]
+upu1 CP_IRAM=28/1024 DP_IRAM=8/1024 CNT0=[(16, 64), (16, 16), (16, 1)]
+last_commit=152 last_park=C150 SIMEND=C174
+group=0 n=64 first_MRA=32 last_MRA=95 first_pair=41 last_pair=104 last_commit=105 e2e=73 read_gaps=[1] write_gaps=[1] intervals=63 skew=9
+group=1 n=16 first_MRA=111 last_MRA=126 first_pair=120 last_pair=135 last_commit=136 e2e=25 read_gaps=[1] write_gaps=[1] intervals=15 skew=9
+group=2 n=1 first_MRA=142 last_MRA=142 first_pair=151 last_pair=151 last_commit=152 e2e=10 read_gaps=[] write_gaps=[] intervals=0 skew=9
+group=3 n=0 reads=0 writes=0
+whole first_MRA=32 last_commit=152 e2e=120
+write_bitmatch=81/81 extra_beats=0 missing_beats=0 stalled_business_beats=0 SIMEND=1
+=== PERFORMANCE (Heavy / UPT0, N=64) ===
+dtype           : int32
+core            : Heavy/UPT0
+alu count       : 2 (2 Heavy: H0 MCAST2 MRA + G0 ADD -> MWD, H1 MWA)
+input num       : 64
+net throughput  : 1 cyc/result
+per-alu ii      : 2 alu*cyc/result
+ii bound        : 1 cyc/result
+e2e delay       : 73 cyc (first MRA to last SRAM commit)
+e2e throughput  : 1.141 cyc/input
+=== SUMMARY ===
+bit_match       : 81
+bit_mismatch    : 0
+RESULT          : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 1.1s  ; 5-check result: 0.1s  total: 1.3s
+check result: PASS
+

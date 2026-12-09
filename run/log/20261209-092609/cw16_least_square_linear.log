@@ -1,0 +1,59 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw16_least_square_linear
+
+@ 2. compiling sw 
+cp ./app/cw16_least_square_linear/cw16_least_square_linear.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw16_least_square_linear/ref_out.hex ./run/out/ref_out.hex
+./app/cw16_least_square_linear/cw16_least_square_linear_check.py
+UCTL IRAM=27/1024 SIMEND=C1838
+DSW IRAM=15/1024 static_routes={26: 8, 27: 9, 28: 14, 10: 20, 11: 21, 12: 10, 13: 11, 14: 12, 15: 13}
+M4 IRAM=399/1024 direct_targets=[3, 32, 39, 71, 165] CNT0={32: [4, 4, 60, 29]}
+M5 IRAM=399/1024 direct_targets=[3, 32, 39, 71, 165] CNT0={32: [4, 4, 60, 29]}
+M6 IRAM=399/1024 direct_targets=[3, 32, 39, 71, 165] CNT0={32: [4, 4, 60, 29]}
+M7 IRAM=399/1024 direct_targets=[3, 32, 39, 71, 165] CNT0={32: [4, 4, 60, 29]}
+group=0 n=8 first=46 last_read=95 solve=133 a_pair=226 b_commit=228 e2e=182 sample_gaps=[7] intervals=7 coeff_gap=1
+group=1 n=8 first=245 last_read=294 solve=332 a_pair=425 b_commit=427 e2e=182 sample_gaps=[7] intervals=7 coeff_gap=1
+group=2 n=4 first=440 last_read=461 solve=497 a_pair=590 b_commit=592 e2e=152 sample_gaps=[7] intervals=3 coeff_gap=1
+group=3 n=0 reads=0 coefficients=+0,+0 a_pair=703 b_commit=705
+group=4 n=1 first=718 last_read=718 solve=754 a_pair=847 b_commit=849 e2e=131 sample_gaps=[] intervals=0 coeff_gap=1
+group=5 n=64 first=866 last_read=1307 solve=1345 a_pair=1438 b_commit=1440 e2e=574 sample_gaps=[7] intervals=63 coeff_gap=1
+group=6 n=33 first=1457 last_read=1681 solve=1719 a_pair=1812 b_commit=1814 e2e=357 sample_gaps=[7] intervals=32 coeff_gap=1
+sample_products=236 ordered_prefixes=472 FDIV_issues=14 FP32_C_vs_cmodel=14/14 max_ulp=0 max_abs=0
+whole first_MRA=46 last_commit=1814 e2e=1768
+write_bitmatch=14/14 extra_beats=0 missing_beats=0 stalled_business_beats=0 SIMEND=1
+=== PERFORMANCE (8 sample pairs / UPT0) ===
+dtype          : fp32
+core           : Medm/UPT0
+alu count       : 8 (M4 address; M5 products; M6 sums; M7 solve/forward)
+input num       : 8
+net throughput  : 7 cyc/result (representative)
+per-alu ii      : 56 alu*cyc/result
+e2e delay       : 182 cyc (first MRA to final b commit)
+e2e throughput  : 22.75 cyc/input
+=== SUMMARY ===
+bit_match       : 14
+bit_mismatch    : 0
+RESULT          : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 9.5s  ; 5-check result: 0.2s  total: 9.8s
+check result: PASS
+

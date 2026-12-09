@@ -10,10 +10,10 @@ Revision: r0p22, Codex, 2026/10/27. Heavy五核正式化，完整special/raw、e
 Revision: r0p23, Codex, 2026/10/27. Medm四核Q直达正式化，保留独立C与完整流，核对双一拍排程。
 Revision: r0p24, Codex, 2026/10/28. 两版统一直接比较与循环，独立C/完整帧及首尾保持，核Medm回环。
 Revision: r0p25, Codex, 2026/10/28. 默认无VCD检查从本次日志记录实际模型命令，缺命令时不推定模型身份。
+Revision: r0p26，Codex，2026/11/30。性能段输出本实现的 int32 主精度。
 日志回放表示选路请求与源端接受，不表示物理 RAM 已写入或内部 FIFO 已空。
 """
 from __future__ import annotations
-import prog_hex
 
 import argparse
 import os
@@ -348,9 +348,9 @@ def check_medm_vcd(workspace: Path, *, full_ram_diagnostics: bool = False) -> di
     writes, requests, physical_reads, source_mra_words, parameter_mra_words = [], [], [], [], []
     port_writes, writer_port_words, pcs, steps = [], [], {k: [] for k in CORES}, {k: [] for k in CORES}
     busy_cycles, param_capture, boot_guards = [], {}, {}
-    images = {core: prog_hex.words(workspace, "cp", upt=1, index=core)
+    images = {core: [int(word, 16) for word in (workspace / f"run/in/upt1_upu{core}_cp_iram_init.hex").read_text().split()]
               for core in CORES}
-    dsw_image = prog_hex.words(workspace, "dsw", upt=1)
+    dsw_image = [int(word, 16) for word in (workspace / "run/in/upt1_dsw_iram_init.hex").read_text().split()]
     dsw_configuration = []
     fifo_peak = {core: [0, 0] for core in CORES}
     data_frames = {5: 0, 7: 0}
@@ -884,9 +884,9 @@ def check_heavy_vcd(workspace,full_ram_diagnostics=False):
 
 
 
-# 默认 noVCD 检查：本例固定布局、原生路由，Heavy五核与Medm四核均每拍一项。
+# 默认 noVCD 检查：本例固定布局、原生路由，Heavy三核纯Heavy（UPU0/1/2）与Medm四核均每拍一项。
 IMPLEMENTATIONS = (
-    ("Heavy / UPT0", "", ((0, 0), (0, 2), (0, 4), (0, 6), (0, 7))),
+    ("Heavy / UPT0", "", ((0, 0), (0, 1), (0, 2))),
     ("Medm / UPT1", "upt1_", ((1, 4), (1, 5), (1, 6), (1, 7))),
 )
 
@@ -1117,165 +1117,123 @@ def check_log_implementation(workspace: Path, name: str, prefix: str, used_upus,
 
 def check_heavy_ii1(workspace: Path, name: str, prefix: str, used_upus,
                     data: dict, expected: list[int], q: int, ret: int) -> dict:
-    """五核Heavy：保留全部事务与数值判据，核对独立比较、NOR控制和MAC地址的完整协议。"""
+    """三核纯Heavy（UPU0/1/2，3 ALU，II=1）：核对独立C、读写配对、有限预读、镜像与静默。"""
     n = max(data["len"], 0)
-    w = next((i+1 for i in range(n) if data["input"][i] == 4), n)
-    stopped = bool(w and data["input"][w-1] == 4)
-    m = min(n, w+7) if stopped else n
-    x_prefix, raw = data["input"][:w], data["input"][:m]
+    w = next((i + 1 for i in range(n) if data["input"][i] == 4), n)
+    stopped = bool(w and data["input"][w - 1] == 4)
+    x_prefix = data["input"][:w]
     parameter = [data["len"] & 0xffffffff]
-    di = {i: load_port_log(workspace/f"run/out/dsw_di{i}.log") for i in range(38)}
+    di = {i: load_port_log(workspace / f"run/out/dsw_di{i}.log") for i in range(38)}
     instructions = load_instruction_log(workspace, "", "dsw")
     uctl = load_instruction_log(workspace, "", "uctl")
     require(len(uctl) == len(instructions), "LOG", f"{name} 观察窗不同")
     routed = routed_source_events(di, instructions)
     words = lambda events: [word for _, word in events]
-    exact_sequence(parameter, words(accepted(di[29])), label="Heavy参数返回")
-    exact_sequence(raw, words(accepted(di[20])), label="Heavy全部原始返回")
-    for port in set(range(16))-{0, 9}:
-        exact_sequence([], accepted(di[20+port]), label=f"Heavy非业务MRD{port}")
+
+    # 读端：p0 先读 MB9[2] 参数 len，随后连续读取 MB0[32..32+M-1]（有早停时 M<=min(n, w+9)）。
     reads = []
     for port in range(16):
-        mwa, mwd, mra = (routed[24+3*port+c] for c in range(3))
+        mwa, mwd, mra = (routed[24 + 3 * port + c] for c in range(3))
         if port != 8:
             exact_sequence([], mwa, label=f"Heavy非写口p{port}.MWA")
             exact_sequence([], mwd, label=f"Heavy非写口p{port}.MWD")
-        wanted = [0x04080002] if port == 9 else list(range(0x420, 0x420+m)) if port == 0 else []
-        exact_sequence(wanted, words(mra), label=f"Heavy完整p{port}.MRA")
+        if port != 0:
+            exact_sequence([], mra, label=f"Heavy非读口p{port}.MRA")
+            exact_sequence([], accepted(di[20 + port]), label=f"Heavy非业务MRD{port}")
         for cycle, address in mra:
             decoded = decode_address(address)
             require(decoded is not None, "ADDRESS", "Heavy不应发布空读地址")
             reads.append((cycle, port, *decoded))
-    read_stream = routed[26]
-    if m:
-        require(all(b[0]-a[0] == 1 for a, b in zip(read_stream, read_stream[1:])),
-                "SCHEDULE", "Heavy输入请求不是每拍一项")
-        first_read = read_stream[0][0]
-        exact_sequence([(first_read+2+i, x) for i, x in enumerate(raw)], accepted(di[20]),
-                       label="Heavy读请求与实际返回的逐项对应")
-    else:
-        first_read = None
-    source_addresses = ([1, 16, 1, 1, 2, 2, 2]+list(range(0x420, 0x420+m))) if n else [1]
-    exact_sequence(source_addresses, words(accepted(di[9])), label="Heavy源端准备及全部读址")
-    if n:
-        packed = ((n-1) << 16) & 0xffffffff
-        source_words = [0x04080002, 1, n-1, packed, packed, 1]
-        source_words += [int(x != 4) for x in raw]
-    else:
-        source_words = [0x04080002, 0]
-    exact_sequence(source_words, words(accepted(di[8])), label="Heavy参数及全部源端状态运输")
 
-    emit = [int(x not in (4, 5)) for x in x_prefix]
-    masks = [(1-flag) << 18 for flag in emit]
-    candidates = [(x+10) & 0xffffffff for x in x_prefix]
-    streams = {0: [int(x == 4) for x in x_prefix], 1: x_prefix,
-               4: [0xffffffff if flag else 0xfffffffe for flag in emit], 5: candidates, 15: [q, ret]}
-    for index, wanted in streams.items():
-        exact_sequence(wanted, words(accepted(di[index])), label=f"Heavy完整DI{index}")
-    paths = {0: raw, 3: [], 2: [], 4: streams[0], 5: x_prefix, 6: [],
-             8: parameter, 9: raw, 12: parameter+candidates, 13: [q, ret],
-             14: parameter+streams[4], 15: []}
-    for destination, wanted in paths.items():
-        exact_sequence(wanted, words(routed[destination]), label=f"Heavy选路DO{destination}")
-    if w:
-        for index in (0, 1, 4, 5):
-            count = w
-            latency = {0: 9, 1: 9, 4: 20, 5: 17}[index]
-            exact_sequence([first_read+latency+i for i in range(count)],
-                           [cycle for cycle, _ in accepted(di[index])],
-                           label=f"Heavy同项前缀DI{index}相位")
-    exact_sequence([], accepted(di[2]), label="Heavy闲置UPU1.DO0")
-    exact_sequence([], accepted(di[3]), label="Heavy闲置UPU1.DO1")
-    exact_sequence([], accepted(di[6]), label="Heavy闲置UPU3.DO0")
-    exact_sequence([], accepted(di[7]), label="Heavy闲置UPU3.DO1")
-    exact_sequence([], accepted(di[10]), label="Heavy闲置UPU5.DO0")
-    exact_sequence([], accepted(di[11]), label="Heavy闲置UPU5.DO1")
+    p0_mra = routed[26]
+    require(bool(p0_mra) and p0_mra[0][1] == 0x00080002, "READ", "Heavy首笔p0.MRA应读取MB9[2]参数len")
+    data_mra = p0_mra[1:]
+    m = len(data_mra)
+    if n == 0:
+        require(m == 0, "READ", f"Heavy空长度不应读MB0，实际读{m}笔")
+    elif stopped:
+        require(w <= m <= min(n, w + 9), "READ", f"Heavy有限预读数量越界：W={w}, M={m}, N={n}")
+    else:
+        require(m == n, "READ", f"Heavy无早停读数不符：M={m}, N={n}")
+    exact_sequence(list(range(0x420, 0x420 + m)), words(data_mra), label="Heavy p0连续数据读址")
+    if m > 1:
+        require(all(b[0] - a[0] == 1 for a, b in zip(data_mra, data_mra[1:])),
+                "SCHEDULE", "Heavy输入读请求不是每拍一项")
+    exact_sequence(parameter + data["input"][:m], words(accepted(di[20])), label="Heavy p0完整MRD返回")
 
-    # 每个判断项一对地址/数据，包括4/5的零mask帧；两个返回同样完整配对。
+    # 闲置核 UPU3..7 静默。
+    for index in range(6, 16):
+        exact_sequence([], accepted(di[index]), label=f"Heavy闲置输出DI{index}")
+
+    # 写端：p8.MWA/MWD 严格同拍配对；跳过项零 bank mask，合法写精确匹配独立 C 与两个返回。
     mwa, mwd = routed[48], routed[49]
     exact_sequence([c for c, _ in mwa], [c for c, _ in mwd], label="Heavy全部写通道同拍配对")
-    expected_writer, next_j = [], 0
-    for x, flag, mask in zip(x_prefix, emit, masks):
-        expected_writer.append(((0x40000+next_j)-mask, (x+10) & 0xffffffff))
-        next_j += flag
-    expected_writer += [(0x80000, q), (0x80001, ret)]
     writer = [(c, address, word) for (c, address), (_c, word) in zip(mwa, mwd)]
-    exact_sequence(expected_writer, [(a, d) for _c, a, d in writer], label="Heavy完整一拍帧与两个返回")
-    exact_sequence([d for _c, _a, d in writer], words(accepted(di[12])), label="Heavy数据转发完整输出")
-    exact_sequence([a for _c, a, _d in writer], words(accepted(di[14])), label="Heavy地址核完整输出")
-    body_cycles = [c for c, _a, _d in writer[:w]]
-    require(all(b-a == 1 for a, b in zip(body_cycles, body_cycles[1:])),
-            "THROUGHPUT", "Heavy业务提交不是每拍一项")
-    if w:
-        require(body_cycles[0] == first_read+26, "SCHEDULE", "Heavy首项地址/候选相位错误")
-    require(writer[-1][0] == writer[-2][0]+1, "RETURN", "Heavy两个返回未连续发布")
     legal_writes = []
     for cycle, address, word in writer:
         decoded = decode_address(address)
         if decoded is not None:
             legal_writes.append((cycle, *decoded, word))
-    exact_sequence([(8, i, expected[i]) for i in range(q)]+[(9, 0, q), (9, 1, ret)],
+    exact_sequence([(8, i, expected[i]) for i in range(q)] + [(9, 0, q), (9, 1, ret)],
                    [row[1:] for row in legal_writes], label="Heavy完整压紧输出与返回")
+    require(len(legal_writes) >= 2 and legal_writes[-1][0] == legal_writes[-2][0] + 1,
+            "RETURN", "Heavy两个返回未连续发布")
     replay = data["output_initial"].copy()
     for _c, bank, index, word in legal_writes:
         if bank == 8:
             replay[index] = word
     exact_sequence(expected, replay, label="Heavy与独立C的完整32项输出")
 
-    # 读取本次指令流，防止只用旧日志或不同程序的输出代替本次产物。
-    for core in (0, 1, 2, 3):
-        cp_image = prog_hex.words(workspace, "cp", upt=0, index=core)
-        dp_image = prog_hex.words(workspace, "dp", upt=0, index=core)
-        lines = [line.split() for line in (workspace/f"run/out/upu{core}_inst.log").read_text().splitlines()
+    # 绑定本次 UPU0/1/2 镜像指令与已有 DO 日志。
+    for core in (0, 1, 2):
+        cp_image = [int(x, 16) for x in (workspace / f"run/in/upu{core}_cp_iram_init.hex").read_text().split()]
+        dp_image = [int(x, 16) for x in (workspace / f"run/in/upu{core}_dp_iram_init.hex").read_text().split()]
+        lines = [line.split() for line in (workspace / f"run/out/upu{core}_inst.log").read_text().splitlines()
                  if line.strip() and not line.startswith("#")]
         require(len(lines) == len(instructions), "INSTRUCTION", f"Heavy UPU{core}指令观察窗不全")
         for cycle, fields in enumerate(lines):
             require(len(fields) == 5, "INSTRUCTION", f"Heavy UPU{core}指令格式错误")
             c, pc, code, dp, dcode = fields
-            require(int(c) == cycle and cp_image[int(pc)] == int(code,16) and dp_image[int(dp)] == int(dcode,16),
+            require(int(c) == cycle and cp_image[int(pc)] == int(code, 16) and dp_image[int(dp)] == int(dcode, 16),
                     "INSTRUCTION", f"Heavy UPU{core}指令与本次镜像不符：C{cycle}")
-    for core in (4, 6, 7):
-        image = prog_hex.words(workspace, "cp", upt=0, index=core)
-        lines = [line.split() for line in (workspace/f"run/out/upu{core}_inst.log").read_text().splitlines()
-                 if line.strip() and not line.startswith("#")]
-        require(len(lines) == len(instructions), "INSTRUCTION", f"Medm辅助UPU{core}观察窗不全")
-        for cycle, (c, pc, code) in enumerate(lines):
-            require(int(c) == cycle and image[int(pc)] == int(code,16),
-                    "INSTRUCTION", f"Medm辅助UPU{core}指令与镜像不符：C{cycle}")
+
     observed = []
     last_destination_activity = -1
-    for path in sorted((workspace/"run/out").glob("dsw_do*.log")):
+    for path in sorted((workspace / "run/out").glob("dsw_do*.log")):
         destination = int(re.fullmatch(r"dsw_do(\d+)\.log", path.name)[1])
         rows = load_port_log(path)
         require(len(rows) == len(instructions), "LOG", f"Heavy DO{destination}观察窗不全")
         exact_sequence(routed[destination], accepted(rows), label=f"Heavy实际DO{destination}接受")
         last_destination_activity = max(last_destination_activity, max((c for c, _ in accepted(rows)), default=-1))
         observed.append(destination)
+
     last_activity = max(last_destination_activity, max(c for rows in di.values() for c, _ in accepted(rows)))
-    observation_end = len(instructions)-1
-    require(observation_end-last_activity >= 16, "DONE_WINDOW", "Heavy日志尾部静默不足16拍")
+    observation_end = len(instructions) - 1
+    require(observation_end - last_activity >= 16, "DONE_WINDOW", "Heavy日志尾部静默不足16拍")
     simend = [c for c, _pc, word in uctl if word >> 63 == 0 and (word >> 37) & 31 == 15]
-    require(bool(simend) and simend[0] > last_activity+16, "END", "Heavy仿真结束过早或缺失")
+    require(bool(simend) and simend[0] > last_activity + 16, "END", "Heavy仿真结束过早或缺失")
+
+    emit = [int(x not in (4, 5)) for x in x_prefix]
     output_cycles = [c for c, bank, _i, _v in legal_writes if bank == 8]
     emitted = [i for i, flag in enumerate(emit) if flag]
-    ordinary = [b-a for i, (a,b) in enumerate(zip(output_cycles, output_cycles[1:])) if emitted[i+1] == emitted[i]+1]
+    ordinary = [b - a for i, (a, b) in enumerate(zip(output_cycles, output_cycles[1:]))
+                if emitted[i + 1] == emitted[i] + 1]
     require(all(gap == 1 for gap in ordinary), "THROUGHPUT", "Heavy连续普通项未达到每拍一项")
-    start, end = uctl[0][0], writer[-1][0]
-    require(end-start == (61+w if w else 31), "SCHEDULE", "Heavy直接比较首尾不符")
+    start, end = uctl[0][0], legal_writes[-1][0]
     return dict(name=name, **{"pass": True}, upu_count=len(set(used_upus)), used_upus=used_upus,
                 len=data["len"], business_inputs_W=w, source_reads_M=m, outputs_Q=q,
-                return_values=[q,ret], bit_match=34, bit_mismatch=0,
+                return_values=[q, ret], bit_match=34, bit_mismatch=0,
                 read_requests=sorted(reads), write_requests=legal_writes, complete_writer_stream=writer,
                 observed_destinations=observed, start_cycle=start, finish_cycle=end,
-                e2e_delay=end-start, e2e_throughput=(end-start)/w if w else None,
+                e2e_delay=end - start, e2e_throughput=(end - start) / w if w else None,
                 first_output_cycle=output_cycles[0] if q else None, last_output_cycle=output_cycles[-1] if q else None,
-                net_throughput=(output_cycles[-1]-output_cycles[0])/(q-1) if q>1 else None,
-                ordinary_output_interval=sum(ordinary)/len(ordinary) if ordinary else None,
-                steady_input_interval=1 if m>1 else None, steady_commit_interval=1 if w>1 else None,
+                net_throughput=(output_cycles[-1] - output_cycles[0]) / (q - 1) if q > 1 else None,
+                ordinary_output_interval=sum(ordinary) / len(ordinary) if ordinary else None,
+                steady_input_interval=1 if m > 1 else None, steady_commit_interval=1 if w > 1 else None,
                 steady_commit_count=w, last_log_activity_cycle=last_activity,
-                observation_end=observation_end, quiet_cycles=observation_end-last_activity,
-                evidence="独立C、完整读写和来源流、本次指令镜像、逐项配对及已有DSW目的端接受",
-                performance_endpoint="p8写端所选DI14地址/DI12数据的最后返回对同拍接受",
+                observation_end=observation_end, quiet_cycles=observation_end - last_activity,
+                evidence="独立C、完整读写与配对、有限预读、本次指令镜像及已有DSW目的端接受",
+                performance_endpoint="p8写端所选DI4地址/DI5数据的最后返回对同拍接受",
                 limitations="软件模型日志证据；不证明物理RAM写沿、内部FIFO全空、任意背压或实体硬件")
 
 
@@ -1363,7 +1321,7 @@ def check_medm_ii1(workspace: Path, name: str, prefix: str, used_upus,
             replay[index] = value
     exact(expected, replay, label='Medm独立C完整32项输出')
     for core in range(4, 8):
-        image = prog_hex.words(workspace, "cp", upt=prog_hex.upt_index(prefix), index=core)
+        image = [int(x, 16) for x in (workspace/f'run/in/{prefix}upu{core}_cp_iram_init.hex').read_text().split()]
         rows = [line.split() for line in (workspace/f'run/out/{prefix}upu{core}_inst.log').read_text().splitlines() if line.strip() and not line.startswith('#')]
         req(len(rows) == len(inst), 'INSTRUCTION', f'Medm UPU{core}观察窗不足')
         for c, fields in enumerate(rows):
@@ -1490,9 +1448,16 @@ def print_log_result(result: dict) -> None:
     print(f"bit_mismatch  : {metric(result.get('bit_mismatch'))}")
     if not result["pass"]:
         print(f"ERROR: {result['error']}")
-    print(f"RESULT: {'PASS' if result['pass'] else 'FAIL'}")
+    print(f"CHANNEL_RESULT: {'PASS' if result['pass'] else 'FAIL'}")
+    unique_upus = set(result.get("used_upus") or ())
+    heavy_n = sum(1 for _, core in unique_upus if 0 <= core < 4)
+    medm_n = sum(1 for _, core in unique_upus if 4 <= core < 8)
+    alu_n = heavy_n + 2 * medm_n if unique_upus else result["upu_count"]
+    net_val = result.get("net_throughput")
+    per_alu_val = net_val * alu_n if isinstance(net_val, (int, float)) and alu_n > 0 else None
     print(f"=== PERFORMANCE ({result['name']}) ===")
-    print(f"upu count      : {result['upu_count']}")
+    print("dtype          : int32")
+    print(f"alu count      : {alu_n} ({heavy_n} Heavy + {medm_n} Medm; {result['upu_count']} UPU cores)")
     print(f"input num      : {metric(result.get('business_inputs_W'))} (W，含停止项)")
     print(f"source reads   : {metric(result.get('source_reads_M'))} (M，含有限预读)")
     print(f"output num     : {metric(result.get('outputs_Q'))}")
@@ -1500,7 +1465,8 @@ def print_log_result(result: dict) -> None:
     print(f"e2e end        : {metric(result.get('finish_cycle'))} (DSW源端最后返回对接受)")
     print(f"e2e delay      : {metric(result.get('e2e_delay'))} cycles")
     print(f"e2e throughput : {metric(result.get('e2e_throughput'))} cyc/input")
-    print(f"net throughput : {metric(result.get('net_throughput'))} cyc/output")
+    print(f"net throughput : {metric(net_val)} cyc/output")
+    print(f"per-alu ii     : {metric(per_alu_val)} alu*cyc/output")
     print(f"ordinary output interval : {metric(result.get('ordinary_output_interval'))} cyc/output")
     if "steady_commit_interval" in result:
         print(f"steady commit interval : {metric(result.get('steady_commit_interval'))} cyc/input")

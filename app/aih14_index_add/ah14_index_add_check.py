@@ -15,6 +15,8 @@
 """
 from __future__ import annotations
 import prog_hex
+from release_bitmatch import checker_report_path
+from release_bitmatch import load_commits as beats
 
 import atexit
 import argparse
@@ -275,28 +277,12 @@ def simulate(work: Path, n: int, simulator: str, define_hw: list[str]) -> None:
     command(sim_command, work, work / "simulation.log")
 
 
-def beats(path: Path) -> list[tuple[int, int]]:
-    result = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        parts = line.split()
-        if not parts or parts[0].startswith("#"):
-            continue
-        if len(parts) != 4:
-            raise ValueError(f"无效输出行：{line}")
-        cycle, valid, data, ready = parts
-        if valid == "1":
-            if ready != "1":
-                raise ValueError("本用例验收需要连续就绪，出现反压")
-            result.append((int(cycle), int(data, 16)))
-    return result
-
-
 def public_run(model: Path) -> tuple[Path, dict, list[int], list[int]]:
     """公共入口已完成装配和仿真；读取实际镜像，调用本用例独立 C/cmodel。"""
     public_root = Path.cwd().resolve()
     if not (public_root / "run/in").is_dir() or not (public_root / "run/out").is_dir():
         public_root = ROOT
-    parameters = [0x10, 0x0, 0x1, 0x2, 0x3]
+    parameters = read_hex(public_root / "run/out/ah14_parameters.txt")
     if len(parameters) != 5 or not (parameters[0] == ROWS) or parameters[1:] != [0,1,2,3]:
         raise ValueError(f"ah14 本次装配参数不符：{parameters}")
     n = parameters[0]
@@ -316,8 +302,10 @@ def public_run(model: Path) -> tuple[Path, dict, list[int], list[int]]:
                         ignore=shutil.ignore_patterns("*.vcd"))
     shutil.copy2(log, work / "simulation.log")
     case_dir = Path(__file__).resolve().parent
-    for name in (f"{CASE}.c", f"{CASE}_cmodel.c", f"{CASE}_check.py"):
-        shutil.copy2(case_dir / name, work / name)
+    for name in (f"{CASE}.v", f"{CASE}.c", f"{CASE}_cmodel.c", f"{CASE}_check.py"):
+        src = case_dir / name
+        if src.is_file():
+            shutil.copy2(src, work / name)
     images = {}
     for index in [0,1,2,3]:
         images[index] = prog_hex.words(work, "udm", upt=0, index=index)
@@ -341,7 +329,7 @@ def public_run(model: Path) -> tuple[Path, dict, list[int], list[int]]:
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
         report = f"Run: {work}\nRESULT: FAIL before output comparison\n{error}\n"
         (work / "bitmatch.txt").write_text(report, encoding="utf-8")
-        Path(__file__).with_name("bitmatch.txt").write_text(report, encoding="utf-8")
+        checker_report_path(Path(__file__).with_name("bitmatch.txt")).write_text(report, encoding="utf-8")
         raise
     print(f"case artifacts : {work}")
     return work, info, expected, standard
@@ -500,7 +488,7 @@ def write_bitmatch_txt(work: Path, info: dict, result: dict, expected: list[int]
         rows.append("\t".join(fields))
     report_text="\n".join(rows)+"\n"
     (work/"bitmatch.txt").write_text(report_text,encoding="utf-8")
-    Path(__file__).with_name("bitmatch.txt").write_text(report_text,encoding="utf-8")
+    checker_report_path(Path(__file__).with_name("bitmatch.txt")).write_text(report_text,encoding="utf-8")
 
 
 def main() -> int:
@@ -540,8 +528,8 @@ def main() -> int:
         write_hex(work / "run/in/b.hex", b)
         ctrl=b+[0]*(64-ROWS)+[0x800+i*COLS for i in range(ROWS)]+[0]*(1024-64-ROWS)
         prog_hex.put(work, "udm", ctrl, upt=0)
-        prog_hex.put(work, "udm", a[:INPUTS] + [0] * (1024 - INPUTS), upt=0, index=1)
-        prog_hex.put(work, "udm", a[INPUTS:] + [0] * (1024 - INPUTS), upt=0, index=2)
+        prog_hex.put(work, "udm", a[:INPUTS]+[0]*(1024-INPUTS), upt=0, index=1)
+        prog_hex.put(work, "udm", a[INPUTS:]+[0]*(1024-INPUTS), upt=0, index=2)
         ptr=[0x0c001000+i*COLS for i in range(ROWS)]+[0]*(1024-ROWS)
         prog_hex.put(work, "udm", ptr, upt=0, index=3)
         info = {"case": CASE, "writeback_profile": WRITEBACK_PROFILE, "n": args.n,
@@ -559,7 +547,7 @@ def main() -> int:
             report_text=("Run: "+str(work)+"\nRESULT: FAIL before output comparison\n"+
                          str(error)+"\n"+json.dumps(info,indent=2,ensure_ascii=False)+"\n")
             (work/"bitmatch.txt").write_text(report_text,encoding="utf-8")
-            Path(__file__).with_name("bitmatch.txt").write_text(report_text,encoding="utf-8")
+            checker_report_path(Path(__file__).with_name("bitmatch.txt")).write_text(report_text,encoding="utf-8")
             raise
     elif args.root or args.run_dir:
         work = (args.run_dir or (Path(args.root) if args.root else ROOT)).resolve()

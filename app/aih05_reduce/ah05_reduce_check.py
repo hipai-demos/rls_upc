@@ -10,31 +10,23 @@
 """
 from __future__ import annotations
 import prog_hex
+from release_bitmatch import checker_report_path
 import atexit
 import argparse
 import ctypes as ct
 import datetime as dt
-import importlib.util
 import json
 import os
 from pathlib import Path
-import random
 import re
 import shutil
 import tempfile
 import struct
 import subprocess
 import sys
-def _boot_ah05_gen():
-    here = Path(__file__).resolve()
-    for parent in here.parents:
-        gen_py = parent / "app" / "aihot" / "ah05_reduce" / "ah05_reduce_gen.py"
-        if gen_py.is_file():
-            if str(gen_py.parent) not in sys.path:
-                sys.path.insert(0, str(gen_py.parent))
-            return
-_boot_ah05_gen()
 import ah05_reduce_gen as gen
+from release_bitmatch import load_commits
+from release_inputs import load_image_contract
 
 def _scratch(name):
     base = Path(tempfile.mkdtemp(prefix="u2-"))
@@ -63,69 +55,19 @@ def command(argv,cwd,log):
     if proc.returncode: raise RuntimeError(f"命令失败，见 {log}")
 
 def beats(path):
-    result=[]
-    for line in path.read_text(encoding="utf-8").splitlines():
-        p=line.split()
-        if not p or p[0].startswith("#"): continue
-        # Skip truncated trailing lines from TB flush on /mnt/d.
-        if len(p)!=4: continue
-        cycle,valid,data,ready=p
-        if valid not in ("0","1") or ready not in ("0","1"):
-            raise ValueError(f"{path.name}接口控制含未知位")
-        if valid=="1":
-            if ready!="1":raise ValueError(f"{path.name}出现反压")
-            c=int(cycle)
-            if result and c<=result[-1][0]:raise ValueError(f"{path.name}有效拍不严格递增")
-            result.append((c,int(data,16)))
-    return result
-
-def make_inputs(rows,cols,distribution,seed):
-    if distribution=="regular":return [u32((i%17-8)*0.25) for i in range(rows*cols)]
-    if distribution=="signed_zero":return [0x80000000]*(rows*cols)
-    if distribution=="cancellation":
-        pattern=[16777216.,1.,-16777216.,-1.]
-        return [u32(pattern[c] if c<4 else 0.) for r in range(rows) for c in range(cols)]
-    rng=random.Random(seed)
-    return [u32(rng.uniform(-8,8)) for _ in range(rows*cols)]
+    return load_commits(path)
 
 def save_sources(work):
     for suffix in (".c","_cmodel.c","_check.py","_gen.py"):
-        src=Path(__file__).with_name(CASE+suffix)
-        if src.is_file():
-            shutil.copy2(src,work/(CASE+suffix))
+        shutil.copy2(Path(__file__).with_name(CASE+suffix),work/(CASE+suffix))
     shutil.copy2(ROOT/"app/lib/reduce/reduce.py",work/"reduce_lib.py")
-
-def read_deployment(case_dir, shape=None):
-    """从交付 .v 确认形状，在内存重建本次检查计划。"""
-    plan, variants, _body = gen.make_deployment(*(tuple(shape) if shape is not None else (32, 32)))
-    return plan, variants
-    _, begin, rest = source.partition(gen.GENERATED_BEGIN)
-    body, end, _ = rest.partition(gen.GENERATED_END)
-    fields = re.search(r"REDUCE_ROWS=(\d+), REDUCE_COLS=(\d+)", body)
-    if not begin or not end or fields is None:
-        raise ValueError("交付 .v 缺少带形状的生成段")
-    actual = tuple(map(int, fields.groups()))
-    if shape is not None and tuple(shape)!=actual:
-        raise ValueError(f"已交付参数为{actual[0]}x{actual[1]}，请求为{shape[0]}x{shape[1]}；请显式生成对应参数后再运行")
-    plan, variants, expected_body = gen.make_deployment(*actual)
-    if body != expected_body:
-        raise ValueError("交付指令与检查计划不一致；请显式重新生成用例 .v")
-    return plan, variants
-
 
 def save_deployment(work, plan, variants):
     for name, value in (("ah05_plan.json", plan), ("ah05_variants.json", variants)):
         (work / "run/out" / name).write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
 
-def stage_deployment(work, shape):
-    case_dir=Path(__file__).parent
-    plan, variants = read_deployment(case_dir, shape)
-    target=work/"app/aihot"/CASE
-    target.mkdir(parents=True,exist_ok=True)
-    save_deployment(work, plan, variants)
-
 def load_inputs(work,plan):
-    p=[0x7, 0x20, 0x20, 0x400, 0x20, 0x5, 0x4]
+    p=read_hex(work/"run/out/ah05_parameters.txt")
     wanted=[7,plan["rows"],plan["cols"],plan["input_num"],plan["input_stride"],plan["tree"]["levels"],plan["resources"]["heavy"]]
     if p!=wanted or plan["interface"]!=gen.INTERFACE or plan["numerical_profile"]!=gen.PROFILE:
         raise ValueError("实际装配参数/版本不符；旧运行须保留原检查器")
@@ -170,56 +112,6 @@ def reference(model,work,raw,plan):
     write_hex(work/"run/out/cmodel.hex",final);write_hex(work/"run/out/tree_trace.hex",trace)
     write_hex(work/"run/out/standard.hex",standard)
     return final,standard,trace
-
-def simulate(work: Path, shape: tuple[int,int], simulator: str, define_hw: list[str]) -> None:
-    stage_deployment(work,shape)
-    n=shape[0]*shape[1]
-    # 只复用公共 runner 的镜像名和尺寸；不调用其全局目录清空或硬件编译。
-    spec = importlib.util.spec_from_file_location("run_sim", ROOT / "run/scripts/run_sim.py")
-    mod = importlib.util.module_from_spec(spec)
-    import sys
-    sys.modules[spec.name] = mod
-    spec.loader.exec_module(mod)
-    # 用公共入口的宏打包和镜像命名规则，按显式参数选择相应模型。
-    hw_args = ["-case", CASE, "-simulator", simulator]
-    for name in define_hw:
-        hw_args.extend(["-defineHW", name])
-    args = mod.parse_args(hw_args)
-    tag = mod.hw_artifact_tag(None, args.define_hw)
-    if args.simulator == "verilator":
-        sim_binary = mod.verilator_bin_path(args.top, tag)
-        sim_command = [str(sim_binary)]
-    else:
-        sim_binary = mod.hw_vvp_path(args.top, tag)
-        sim_command = [mod.resolve_ivl_tool("vvp"), str(sim_binary)]
-    if not sim_binary.is_file():
-        raise FileNotFoundError(f"所选仿真程序不存在：{sim_binary}；请显式选择已有的后端和硬件宏")
-    if args.simulator == "verilator":
-        if not mod.native_sim_binary(sim_binary):
-            raise RuntimeError(f"仿真程序与当前操作系统不匹配：{sim_binary}")
-    else:
-        mod.check_vvp_host(sim_binary)
-    in_dir = work / "run/in"
-    for name in mod.HEX_NAMES:
-        path = in_dir / name
-        if not path.exists():
-            path.write_text("0\n" * mod.HEX_DEPTH, encoding="utf-8")
-    wrapper = work / "assemble.v"
-    wrapper.write_text(
-        'module UASM_run;\n'
-        '`include "./hw/test/u2chip/u2chip_configure.v"\n'
-        '`include "./hw/test/u2chip/u2chip_common.v"\n'
-        '`include "./sw/design/uasm/UASM_lib.v"\n'
-        f'`include "./app/aihot/{CASE}/{CASE}.v"\n'
-        'endmodule\n', encoding="utf-8")
-    binary = work / "uasm.vvp"
-    command(["/usr/bin/iverilog", "-g2012", "-I", str(ROOT), f"-DAIHOT_N={n}",
-             "-DAIHOT_EXTERNAL_INPUTS",
-             "-s", "UASM_run", "-o", str(binary), str(wrapper)], work, work / "assemble-build.log")
-    command(["/usr/bin/vvp", str(binary)], work, work / "assemble.log")
-    command(sim_command, work, work / "simulation.log")
-
-
 
 def expected_values(raw,plan,trace):
     values={f"x:{r}:{c}":raw[r*plan["cols"]+c] for r in range(plan["rows"]) for c in range(plan["cols"])}
@@ -320,8 +212,9 @@ def check_transactions(work,plan,raw,final,trace):
 
 def public_run(model):
     public=Path.cwd().resolve()
-    delivered=public/"app/aihot"/CASE
-    plan, variants = read_deployment(delivered)
+    case_dir = Path(__file__).resolve().parent
+    contract = load_image_contract(case_dir, public / "run/in/prog.hex")
+    plan, variants = gen.make_deployment(contract["rows"], contract["cols"])
     load_inputs(public,plan)
     log=Path(os.environ.get("PUT_CASE_LOG") or public/"run/out/run_sim.log").resolve()
     if not log.is_relative_to(public):raise ValueError("本次公共仿真日志不属于当前运行")
@@ -344,8 +237,7 @@ def public_run(model):
                 try: shutil.copy2(path,target)
                 except OSError: continue
     save_deployment(work, plan, variants)
-    case_dir=Path("app/aihot")/CASE
-    (work/case_dir).mkdir(parents=True,exist_ok=True)
+    shutil.copy2(case_dir / "release_contract.json", work / "release_contract.json")
     shutil.copy2(log,work/"simulation.log");save_sources(work)
     info={"case":CASE,"writeback_profile":gen.INTERFACE,"entry":"public",
           "rows":plan["rows"],"cols":plan["cols"],"c_model_root":str(model),"public_root":str(public)}
@@ -375,7 +267,7 @@ def check_variants(work,plan,raw,final,standard,trace):
     configs=info["implementations"]
     if info.get("profile")!="ah05-three-upt-v8" or [x["upt"] for x in configs]!=[1,2]:
         raise ValueError("三套实现的版本/UPT身份不符")
-    params=[0x8, 0x20, 0x20, 0x400, 0x33, 0xff]
+    params=read_hex(work/"run/out/ah05_variant_parameters.txt")
     if params!=[8,plan["rows"],plan["cols"],plan["input_num"],configs[0]["used_mask"],configs[1]["used_mask"]]:
         raise ValueError("实际装配的三UPT参数与本次计划不符")
     values=expected_values(raw,plan,trace);results=[]
@@ -508,7 +400,7 @@ def parse_arguments():
     ap.add_argument("--reference",choices=["cmodel"],default="cmodel",help="bitmatch固定使用树形cmodel，原C只比较误差")
     ap.add_argument("--no-perf",action="store_true")
     args=ap.parse_args()
-    if args.run and args.root:ap.error("--run不能同时重放")
+    if args.run:ap.error("use run_all.py -case aih05_reduce to run the frozen image")
     if args.n is not None and args.n!=args.rows*args.cols:ap.error("n须等于rows*cols")
     return args
 
@@ -516,22 +408,7 @@ def main():
     args=parse_arguments();work=None;replay=not args.run and bool(args.root or args.run_dir)
     try:
         model=args.c_model_root.expanduser().resolve()
-        if args.run:
-            p, _ = read_deployment(Path(__file__).parent, (args.rows, args.cols))
-            work=(args.run_dir or _scratch(dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f"))).resolve()
-            work.mkdir(parents=True,exist_ok=False);(work/"run/in").mkdir(parents=True);(work/"run/out").mkdir()
-            raw=make_inputs(args.rows,args.cols,args.distribution,args.seed)
-            packed=[0]*1024
-            for r in range(args.rows):
-                for col in range(args.cols):packed[r*p["input_stride"]+col]=raw[r*args.cols+col]
-            write_hex(work/"run/in/ah05_input_words.txt",raw)
-            prog_hex.put(work, "udm", packed, upt=0);save_sources(work)
-            info={"case":CASE,"writeback_profile":gen.INTERFACE,"rows":args.rows,"cols":args.cols,
-                  "distribution":args.distribution,"seed":args.seed,"simulator":args.simulator,
-                  "define_hw":args.define_hw,"c_model_root":str(model)}
-            (work/"inputs.json").write_text(json.dumps(info,indent=2)+"\n",encoding="utf-8")
-            simulate(work,(args.rows,args.cols),args.simulator,args.define_hw)
-        elif replay:
+        if replay:
             work=(args.run_dir or Path(args.root)).resolve()
             info=json.loads((work/"inputs.json").read_text())
         else:work,info=public_run(model)
@@ -561,7 +438,7 @@ def main():
         if not replay:
             (work/"result.json").write_text(json.dumps(result,indent=2,allow_nan=False)+"\n",encoding="utf-8")
             (work/"bitmatch.txt").write_text(summary,encoding="utf-8")
-            Path(__file__).with_name("bitmatch.txt").write_text(summary,encoding="utf-8")
+            checker_report_path(Path(__file__).with_name("bitmatch.txt")).write_text(summary,encoding="utf-8")
         print(summary,end="");return 0 if result["pass"] else 1
     except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired,AssertionError) as error:
         summary=f"Run: {work}\nERROR: {error}\nRESULT        : FAIL\n"

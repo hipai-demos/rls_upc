@@ -1,0 +1,51 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw31_kalman_filter
+
+@ 2. compiling sw 
+cp ./app/cw31_kalman_filter/cw31_kalman_filter.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw31_kalman_filter/ref_out.hex ./run/out/ref_out.hex
+./app/cw31_kalman_filter/cw31_kalman_filter_check.py
+clean C / FP32 model: 16 result words, max 0 ULP
+uctl IRAM=32/1024 targets=[]
+dsw IRAM=15/1024 targets=[]
+upu4 IRAM=269/1024 targets=[3, 43, 99, 159, 199, 248]
+upu5 IRAM=261/1024 targets=[3, 109, 145, 169, 172, 248]
+upu6 IRAM=261/1024 targets=[3, 109, 169, 248]
+upu7 IRAM=266/1024 targets=[3, 109, 169, 248]
+frame=0 samples=8 first_MRA=168 first_commit=313 last_commit=733 E2E=565 II=60 zero_den=0
+=== PERFORMANCE (UPT0) ===
+dtype          : fp32
+alu count      : 8 (0 Heavy + 4 Medm; 4 UPU cores)
+input num      : 8
+net throughput : 60 cyc/result
+per-alu ii     : 480 alu*cyc/result
+e2e delay      : 565 cyc
+e2e throughput : 70.62 cyc/input
+=== SUMMARY ===
+bit_match      : 16
+bit_mismatch   : 0
+RESULT         : PASS
+DETAIL         : (16 output words, 8 gains, 0 zero-den guards, extra_beats=0 missing_beats=0)
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 4.0s  ; 5-check result: 0.2s  total: 4.2s
+check result: PASS
+

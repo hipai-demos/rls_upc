@@ -1,0 +1,50 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw10_SpMV
+
+@ 2. compiling sw 
+cp ./app/cw10_SpMV/cw10_SpMV.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw10_SpMV/ref_out.hex ./run/out/ref_out.hex
+./app/cw10_SpMV/cw10_SpMV_check.py
+uctl IRAM=27/1024 direct_targets=[] relative_targets=[]
+dsw IRAM=15/1024 direct_targets=[] relative_targets=[]
+upu4 IRAM=241/1024 direct_targets=[106, 130, 132, 216, 240] relative_targets=[]
+upu5 IRAM=267/1024 direct_targets=[106, 137, 141, 142, 143, 216, 240, 266] relative_targets=[]
+upu6 IRAM=241/1024 direct_targets=[106, 144, 148, 216, 240] relative_targets=[]
+nrows=4 start=0 nnz=8 first_MRA=C40 row_lengths=[3, 2, 0, 3] commits=[176, 228, 276, 330] e2e=290 row_II=2
+p0_business_reads=19 col_val_pairs=8/8 x_gathers=8/8 prefixes=8/8 row_writes=4/4 extra_beats=0 missing_beats=0
+SIMEND=C357
+=== PERFORMANCE (UPT0) ===
+dtype          : int32
+alu count       : 5 (3 Medm, 6 physical lanes; 1 MAC, 4 address/control/transfer)
+input num       : 8
+net throughput  : 2 cyc/product (within one row)
+per-alu ii      : 10 alu*cyc/product
+e2e delay       : 290 cyc (descriptor MRA to last y commit)
+e2e throughput  : 36.25 cyc/product
+=== SUMMARY ===
+bit_match       : 4
+bit_mismatch    : 0
+RESULT          : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 2.0s  ; 5-check result: 0.1s  total: 2.1s
+check result: PASS
+

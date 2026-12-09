@@ -1,0 +1,62 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw20_MaxPool2D
+
+@ 2. compiling sw 
+cp ./app/cw20_MaxPool2D/cw20_MaxPool2D.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw20_MaxPool2D/ref_out.hex ./run/out/ref_out.hex
+./app/cw20_MaxPool2D/cw20_MaxPool2D_check.py
+UCTL IRAM=27/1024 SIMEND=C393
+DSW IRAM=15/1024 static_routes={26: 0, 27: 1, 28: 2, 8: 20, 2: 8, 9: 21, 10: 23, 11: 24, 3: 10}
+H0 CP=254/1024 DP=82/1024 CNT0_starts=9 OFG_execs=0
+H1 CP=247/1024 DP=66/1024 CNT0_starts=7 CNT1_starts=1 OFG_execs=6 G4_IMAD=3
+M4 IRAM=213/1024 direct_targets=[3, 17, 19, 38, 40, 46, 104, 125] CNT0_starts=18
+M5 IRAM=126/1024 direct_targets=[3, 17, 19, 38, 40, 46] CNT0_starts=14
+frame=0 h=5 w=5 k=2 s=2 oh=2 ow=2 reads=16 requests=4 first_MRA=56 last_y_commit=77 shape_pair=85/86 last_commit=87 e2e=31 window_II=[1] row_boundary=[1]
+frame=1 h=8 w=8 k=2 s=2 oh=4 ow=4 reads=64 requests=16 first_MRA=100 last_y_commit=133 shape_pair=141/142 last_commit=143 e2e=43 window_II=[1] row_boundary=[1]
+frame=2 h=7 w=7 k=3 s=2 oh=3 ow=3 reads=63 requests=63 first_MRA=156 last_y_commit=237 shape_pair=237/238 last_commit=239 e2e=83 window_II=[6] row_boundary=[9]
+frame=3 h=3 w=5 k=1 s=2 oh=2 ow=3 reads=6 requests=6 first_MRA=255 last_y_commit=274 shape_pair=274/275 last_commit=276 e2e=21 window_II=[1] row_boundary=[1]
+frame=4 h=2 w=4 k=2 s=1 oh=1 ow=3 reads=8 requests=8 first_MRA=291 last_y_commit=316 shape_pair=316/317 last_commit=318 e2e=27 window_II=[2] row_boundary=NA
+frame=5 h=1 w=5 k=2 s=1 oh=0 ow=0 reads=0 first_MRA=NA last_y_commit=NA shape_pair=327/328 last_commit=329
+frame=6 h=5 w=1 k=2 s=1 oh=0 ow=0 reads=0 first_MRA=NA last_y_commit=NA shape_pair=337/338 last_commit=339
+frame=7 h=5 w=5 k=0 s=1 oh=0 ow=0 reads=0 first_MRA=NA last_y_commit=NA shape_pair=347/348 last_commit=349
+frame=8 h=5 w=5 k=2 s=0 oh=0 ow=0 reads=0 first_MRA=NA last_y_commit=NA shape_pair=357/358 last_commit=359
+frame=9 h=0 w=5 k=1 s=2 oh=0 ow=0 reads=0 first_MRA=NA last_y_commit=NA shape_pair=367/368 last_commit=369
+whole first_MRA=56 last_commit=369 e2e=313 total_reads=157 total_requests=97 di8_beats=84
+write_bitmatch=58/58 extra_beats=0 missing_beats=0 stalled_business_beats=0 SIMEND=1 last_commit=C369 last_park=C368 quiet_cycles=24
+=== PERFORMANCE (5x5, k=2, s=2 -> 2x2 / UPT0) ===
+dtype           : int32
+core            : Mixed/UPT0
+alu count       : 6 (H0/H1 and M4/M5 in the installed image)
+input num       : 4
+net throughput  : 1 cyc/result
+per-alu ii      : 6 alu*cyc/result
+ii bound        : 1 cyc/window
+e2e delay       : 31 cyc (first x MRA through ow commit)
+e2e throughput  : 7.75 cyc/result
+=== SUMMARY ===
+bit_match       : 58
+bit_mismatch    : 0
+RESULT          : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 2.2s  ; 5-check result: 0.2s  total: 2.4s
+check result: PASS
+

@@ -1,0 +1,51 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih16_gemm
+
+@ 2. compiling sw 
+cp ./app/aih16_gemm/aih16_gemm.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp uasm_ref ah16_parameters.txt
+cp ./app/aih16_gemm/ref_out.hex ./run/out/ref_out.hex
+./app/aih16_gemm/ah16_gemm_check.py
+ah16_gemm：INT32 8×8×16 GEMM
+run            : <rls_upc>/run/compiler-ai/aihot/ah16_gemm/int32-20261209-093440-129077
+=== integer C vs UPU ===
+bit_match     : 64
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+writeback     : 64 个最终写对，64 个设备回读结果，8 个相邻保护字
+write source   : C106, UDM next edge C107
+=== PERFORMANCE (TPU / UPT0) ===
+dtype          : int32
+alu count      : 6 + 1 TPU (4 Heavy + 1 Medm)
+input num      : 1024 MAC
+net throughput : 0.0625 cyc/MAC
+per-alu ii     : 0.375 alu*cyc/MAC
+e2e delay      : 107 cycles
+e2e throughput : 0.10449219 cyc/MAC
+matrix normalized : 1
+=== SUMMARY ===
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 1.0s  ; 5-check result: 0.1s  total: 1.2s
+check result: PASS
+

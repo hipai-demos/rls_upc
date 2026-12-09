@@ -1,0 +1,64 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih25_flash_attn
+
+@ 2. compiling sw 
+cp ./app/aih25_flash_attn/aih25_flash_attn.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp uasm_ref ref_out1.hex
+cp uasm_ref ref_out0.hex
+cp ./app/aih25_flash_attn/ref_out.hex ./run/out/ref_out.hex
+./app/aih25_flash_attn/ah25_flash_attn_check.py
+=================================== 
+ah25_flash_attn A-grade bitmatch check
+root: <rls_upc>
+v: <rls_upc>/app/aihot_fp32/ah25_flash_attn/ah25_flash_attn.v
+release: no .v in this package, skip stub gate (<rls_upc>/app/aihot_fp32/ah25_flash_attn/ah25_flash_attn.v)
+C expect=[66304, 132096, 200704, 270336]
+
+=== C vs dsw_di1.log (ah25_flash_attn) ===
+expect C : [66304, 132096, 200704, 270336] (4 words)
+log      : <rls_upc>/run/out/dsw_di1.log (4 vld=1 beats)
+bit_match    : 4
+bit_mismatch : 0
+subcheck: PASS
+
+=== SUMMARY ===
+bit_match     : 4
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+=================================== 
+=== PERFORMANCE (dsw_di1.log / expect) ===
+dtype          : int32
+alu count      : 1 (1 Heavy + 0 Medm; 1 UPU cores)
+log            : <rls_upc>/run/out/dsw_di1.log (4 events)
+input num      : 4
+net throughput : 33 cyc/result
+per-alu ii     : 33 alu*cyc/result
+e2e start      : cyc=0
+e2e end        : cyc=143 (last=141 + 2)
+e2e delay      : 143 cycles
+e2e throughput : 35.75 cyc/input
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 7.4s  ; 5-check result: 0.1s  total: 7.5s
+check result: PASS
+

@@ -21,17 +21,22 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
+import shutil
 import subprocess
 import sys
-import tempfile
+import tarfile
 import time
-import unicodedata
+from itertools import count
 from pathlib import Path
 
+# rls_upc is a sibling of swd. Checkers and prog_hex stay inside this package.
 sys.path.insert(0, str(Path(__file__).resolve().parent / "run" / "scripts"))
 import prog_hex
+from release_inputs import load_image_contract
+from release_summary import SummaryRow, format_summary, summary_row, table
 
 prog_hex.install()
 
@@ -48,22 +53,14 @@ LOG_DIR = ROOT / "run" / "log"
 # emit
 # 输入：text，要写到标准输出的字符串。
 # 输出：无。
-# 处理过程：写入 stdout 并立刻 flush。有用例日志时把同一段追加到 run/log/用例.log。当前编码写不了时，按该编码替换后再写。
+# 处理过程：写入 stdout 并立刻 flush。有用例日志时把同一段追加到本次运行的用例日志。当前编码写不了时，按该编码替换后再写。
 # 调用：sys.stdout.write、sys.stdout.flush、log_only。
 # 被调用：open_case、close_case、print_help、run_regression、main。
 _case_log: Path | None = None
 _batch_dir: Path | None = None
 _quiet = False
 _wave = False
-SUMMARY_COLS = (
-    "case name",
-    "input num",
-    "bitmatch",
-    "e2e_delay",
-    "net_throughput",
-    "e2e_throughput",
-)
-_summary_rows: list[list[str]] = []
+_summary_rows: list[SummaryRow] = []
 
 def emit(text: str) -> None:
     if not _quiet:
@@ -88,141 +85,33 @@ def screen_only(text: str) -> None:
     sys.stdout.flush()
 
 
-def _cells(text: str, pattern: str) -> list[str]:
-    return re.findall(pattern, text, flags=re.M)
+def formal_results(text: str) -> list[str]:
+    return re.findall(r"(?m)^RESULT\s*:\s*(PASS|FAIL|BLOCKED)\s*$", text)
 
 
-def _one(vals: list[str]) -> str:
-    if not vals:
-        return "-"
-    if len(set(vals)) == 1:
-        return vals[0]
-    return ",".join(vals)
+def judge_checker(text: str, rc: int) -> tuple[str, str]:
+    """One formal RESULT must match the checker exit code."""
+    rows = formal_results(text)
+    if len(rows) != 1:
+        return "FAIL", f"formal RESULT count {len(rows)}: {rows}"
+    word = rows[0]
+    expect = {"PASS": 0, "FAIL": 1, "BLOCKED": 2}[word]
+    if rc != expect:
+        return "FAIL", f"exit {rc} does not match RESULT {word}"
+    return word, ""
 
 
-def _disp_width(text: str) -> int:
-    width = 0
-    for ch in text:
-        width += 2 if unicodedata.east_asian_width(ch) in ("F", "W") else 1
-    return width
-
-
-def _pad_cell(text: str, width: int) -> str:
-    gap = width - _disp_width(text)
-    return text + (" " * gap if gap > 0 else "")
-
-
-def _one_decimal(text: str) -> str:
-    def one(token: str) -> str:
-        try:
-            value = float(token)
-        except ValueError:
-            return token
-        return f"{value:.1f}"
-
-    return ",".join(one(part) for part in text.split(","))
-
-
-def _integer(text: str) -> str:
-    def one(token: str) -> str:
-        try:
-            value = float(token)
-        except ValueError:
-            return token
-        return str(int(round(value)))
-
-    return ",".join(one(part) for part in text.split(","))
-
-
-def _count_token(token: str) -> str:
-    if token in ("-", "N/A", "n/a", ""):
-        return "-"
-    try:
-        value = float(token)
-    except ValueError:
-        return token
-    return str(int(round(value)))
-
-
-def _bitmatch_cell(text: str) -> str:
-    summary = text.split("=== SUMMARY ===")[-1] if "=== SUMMARY ===" in text else ""
-    source = summary if re.search(r"^bit_?match\s*:", summary, re.M) else text
-    matches = _cells(source, r"^bit_?match\s*:\s*(\S+)")
-    mismatches = _cells(source, r"^bit_?mismatch\s*:\s*(\S+)")
-    passed = _count_token(matches[-1]) if matches else "-"
-    failed = _count_token(mismatches[-1]) if mismatches else "-"
-    status = _cells(text, r"^check result:\s*(\S+)")
-    state = status[-1] if status else ""
-    if state == "FAIL":
-        # Value mismatches stay in bit_mismatch. Extra or missing beats are fails too
-        # when the checker left bit_mismatch at 0.
-        if failed == "0":
-            added = 0
-            for pattern in (r"^extra_beats\s*:\s*(\S+)", r"^missing_beats\s*:\s*(\S+)"):
-                extra = _cells(source, pattern)
-                if not extra:
-                    continue
-                try:
-                    added += int(round(float(extra[-1])))
-                except ValueError:
-                    continue
-            if added:
-                failed = str(added)
-        return f"fail: {failed}/{passed}"
-    if state == "PASS":
-        return passed
-    return "-"
-
-
-def summary_cells(name: str, text: str) -> list[str]:
-    return [
-        name,
-        _integer(_one(_cells(text, r"^input num\s*:\s*(\S+)"))),
-        _bitmatch_cell(text),
-        _integer(_one(_cells(text, r"^e2e delay\s*:\s*(\S+)"))),
-        _integer(_one(_cells(text, r"^net throughput\s*:\s*(\S+)"))),
-        _one_decimal(_one(_cells(text, r"^e2e throughput\s*:\s*(\S+)"))),
-    ]
-
-
-def format_summary(rows: list[list[str]], passed: int | None = None, failed: int | None = None, skipped: int | None = None, elapsed: str | None = None) -> str:
-    widths = [_disp_width(col) for col in SUMMARY_COLS]
-    for row in rows:
-        for index, cell in enumerate(row):
-            widths[index] = max(widths[index], _disp_width(cell))
-
-    def join(cells: list[str]) -> str:
-        return " | ".join(_pad_cell(cell, widths[index]) for index, cell in enumerate(cells))
-
-    lines = [join(list(SUMMARY_COLS))]
-    lines.extend(join(row) for row in rows)
-    body = "\n".join(lines) + "\n"
-    if passed is not None and failed is not None and skipped is not None:
-        total = passed + failed + skipped
-        tail = f"total {total}  pass {passed}  fail {failed}  skip {skipped}"
-        if elapsed:
-            tail += f"  time {elapsed}"
-        body += "\n" + tail + "\n"
-    body += (
-        "\nNote:\n"
-        "\te2e_delay = end_time - start_time\n"
-        "\tnet_throughput: cycle/input for loop pipeline\n"
-        "\te2e_throughput = e2e_delay / input_num\n"
-    )
-    return body
-
-
-def write_summary_file(passed: int | None = None, failed: int | None = None, skipped: int | None = None, elapsed: str | None = None) -> None:
+def write_summary_file(passed: int | None = None, failed: int | None = None, skipped: int | None = None, elapsed: str | None = None, blocked: int | None = None) -> None:
     if _batch_dir is None:
         return
-    write_exact(_batch_dir / "summary.log", format_summary(_summary_rows, passed, failed, skipped, elapsed).encode("utf-8"))
+    report = format_summary(_summary_rows, passed, failed, skipped, elapsed, blocked,
+                            logdir=_batch_dir.relative_to(ROOT).as_posix())
+    write_exact(_batch_dir / "summary.log", report.encode("utf-8"))
 
 
-def record_summary(name: str, text: str) -> None:
-    row = summary_cells(name, text)
-    _summary_rows.append(row)
-    data = [line for line in format_summary(_summary_rows).splitlines() if " | " in line]
-    screen_only((data[-1] if data else "") + "\n")
+def record_summary(name: str, text: str, *, status: str | None = None) -> None:
+    _summary_rows.append(summary_row(name, text, ROOT, status=status))
+    screen_only(table(_summary_rows)[-1] + "\n")
 
 
 def _read_words(path: Path) -> list[int]:
@@ -234,15 +123,13 @@ def _write_words(path: Path, words: list[int]) -> None:
 
 
 def _synth_aih05_side() -> bool:
-    """Derive ah05 side files from the generator and spread bank0."""
-    gen_py = ROOT.parents[2] / "app" / "aihot" / "ah05_reduce" / "ah05_reduce_gen.py"
-    if not gen_py.is_file():
-        emit("synth aih05: no generator\n")
-        return False
-    if str(gen_py.parent) not in sys.path:
-        sys.path.insert(0, str(gen_py.parent))
+    """Build the Reduce plan from the published shape and frozen bank 0."""
+    case_dir = APP / "aih05_reduce"
+    if str(case_dir) not in sys.path:
+        sys.path.insert(0, str(case_dir))
     import ah05_reduce_gen as gen  # type: ignore
-    plan, variants, _body = gen.make_deployment(32, 32)
+    contract = load_image_contract(case_dir, IN_DIR / "prog.hex")
+    plan, variants = gen.make_deployment(contract["rows"], contract["cols"])
     bank0 = IN_DIR / "udm_mb0_init.hex"
     if not bank0.is_file():
         emit("synth aih05: no udm_mb0_init.hex\n")
@@ -266,7 +153,7 @@ def _synth_aih05_side() -> bool:
     _write_words(IN_DIR / "ah05_input_words.txt", raw)
     write_exact(OUT_DIR / "ah05_plan.json", (json.dumps(plan, indent=2) + "\n").encode("utf-8"))
     write_exact(OUT_DIR / "ah05_variants.json", (json.dumps(variants, indent=2) + "\n").encode("utf-8"))
-    emit("synth aih05 side from generator+bank0\n")
+    emit("synth aih05 side from release contract and bank0\n")
     return True
 
 
@@ -278,96 +165,89 @@ def _synth_aih08_side() -> bool:
 
 
 def _synth_aih24_side() -> bool:
-    """Build ah24_plan.json from bank3 metadata + program module (matches frozen hex)."""
-    case_dir = APP / "aih24_bp"
-    meta_path = IN_DIR / "udm_mb3_init.hex"
-    if not meta_path.is_file():
-        emit("synth aih24: no udm_mb3_init.hex\n")
-        return False
-    meta = _read_words(meta_path)[:8]
-    if len(meta) < 8 or meta[7] != 0x42505431:
-        emit(f"synth aih24: bad metadata {meta}\n")
-        return False
-    if str(case_dir) not in sys.path:
-        sys.path.insert(0, str(case_dir))
-    import ah24_bp_program as program  # type: ignore
-    from ah24_bp_check import quant_configuration  # type: ignore
+    """Load the plan bound to this image. The checker verifies it against bank 3 metadata."""
     import json
 
-    m, k, n, fx, fw, fdy, overlap = meta[0], meta[1], meta[2], meta[3], meta[4], meta[5], bool(meta[6])
-    p = quant_configuration(m, k, n, fx, fw, fdy, overlap)
-    plan, _images = program.build_overlap_bp(p) if overlap else program.build_serial_bp(p)
+    case_dir = APP / "aih24_bp"
+    plan = load_image_contract(case_dir, IN_DIR / "prog.hex")["plan"]
     write_exact(OUT_DIR / "ah24_plan.json", (json.dumps(plan, indent=2) + "\n").encode("utf-8"))
-    emit(f"synth aih24_plan.json from meta M={m} K={k} N={n}\n")
+    emit("load aih24 plan for the frozen program image\n")
     return True
 
 
-def _dsw_words(path: Path) -> list[int]:
-    words = []
-    if not path.is_file():
-        return words
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        fields = line.split()
-        if len(fields) < 4 or fields[1] != "1" or fields[3] != "1":
-            continue
-        try:
-            words.append(int(fields[2], 16))
-        except ValueError:
-            continue
-    return words
-
-
-def log_ref_bitmatch(name: str) -> None:
-    """Bitmatch column for these cases is ref_out.hex against the sim data log."""
-    if name not in ("aih33_mha_decode", "aih34_mac", "aih35_attn", "aih36_mha_prefill", "coremark_M1"):
-        return
-    if _case_log is not None and _case_log.is_file():
-        logged = _case_log.read_text(encoding="utf-8", errors="replace")
-        if re.search(r"^bit_?match\s*:", logged, re.M):
-            return
-    ref_path = OUT_DIR / "ref_out.hex"
-    ref: list[int] = []
-    if ref_path.is_file():
-        for text in ref_path.read_text(encoding="utf-8", errors="replace").split():
-            try:
-                ref.append(int(text, 16))
-            except ValueError:
-                continue
-    preferred = {
-        "coremark_M1": ["dsw_do28.log"],
-        "aih34_mac": ["dsw_di1.log", "dsw_do28.log"],
-        "aih35_attn": ["dsw_di1.log", "dsw_do28.log"],
-    }.get(name, [])
-    candidates = [got for item in preferred if (got := _dsw_words(OUT_DIR / item))]
-    if not candidates:
-        candidates = [got for path in sorted(OUT_DIR.glob("dsw_d*.log")) if (got := _dsw_words(path))]
-    got = candidates[0] if candidates else []
-    if len(candidates) > 1 or (not preferred and candidates):
-        def rank(words: list[int]) -> tuple[int, int, int]:
-            n = min(len(words), len(ref))
-            match = sum(1 for i in range(n) if words[i] == ref[i])
-            return (0 if len(words) == len(ref) else 1, -match, abs(len(words) - len(ref)))
-        got = min(candidates, key=rank)
-    n = min(len(got), len(ref))
-    match = sum(1 for i in range(n) if got[i] == ref[i])
-    mismatch = (n - match) + abs(len(got) - len(ref))
-    log_only(f"=== ref_out.hex ===\nbit_match     : {match}\nbit_mismatch  : {mismatch}\n")
+def _write_case_parameters(name: str) -> bool:
+    """Write parameter vectors required by the checker, taken from that case's C or checker contract."""
+    table = {
+        # l1_branch1.c selftest: len 32, shift 1, threshold 512, sat 0x5555ffff; checker requires base 16 stride 1.
+        "l1_branch1": [("l1_parameters.txt", [32, 16, 1, 1, 512, 0x5555FFFF])],
+        # l1_dep.c selftest: len 32, init0=1, init1=1.
+        "l1_dep": [("l1_parameters.txt", [32, 1, 1])],
+        # aih02/03/04/06 C or checker constants. ah06 also needs the variant vector in the same checker.
+        "aih02_scaling": [("ah02_parameters.txt", [64, 0, 1])],
+        "aih03_ew_silu": [("ah03_parameters.txt", [64, 0, 1])],
+        "aih04_swiglu": [("ah04_parameters.txt", [64, 0, 1, 2])],
+        "aih06_argmax": [
+            ("ah06_parameters.txt", [64, 0, 1]),
+            ("ah06_variant_parameters.txt", [2, 8, 8, 64, 0, 0x77]),
+        ],
+        "aih10_transpose": [("ah10_parameters.txt", [1024, 0, 1])],
+        "aih11_rope": [("ah11_parameters.txt", [1024, 0, 1, 2, 3])],
+        "aih12_causal_mask": [("ah12_parameters.txt", [256, 0, 1])],
+        "aih13_gather": [("ah13_parameters.txt", [32, 0, 1, 2, 3])],
+        "aih14_index_add": [("ah14_parameters.txt", [16, 0, 1, 2, 3])],
+        "aih15_gemv": [("ah15_parameters.txt", [256, 0, 1])],
+        "aih16_gemm": [("ah16_parameters.txt", [64, 0, 1, 2, 3, 8, 8, 16])],
+        "aih17_maxpool2d": [("ah17_parameters.txt", [64, 0, 1, 1])],
+        "aih18_safety_softmax": [("ah18_parameters.txt", [64, 0, 1])],
+    }
+    if name == "l1_mlayer":
+        # l1_mlayer.c: M=8, K=16, N=16. Both UPT copies use that shape.
+        shape = b"8 16 16\n"
+        for filename in ("l1_mlayer_shape.txt", "upt1_l1_mlayer_shape.txt"):
+            write_exact(OUT_DIR / filename, shape)
+            emit(f"synth {filename} from l1_mlayer.c\n")
+        return True
+    files = table.get(name)
+    if not files:
+        return False
+    for filename, words in files:
+        _write_words(OUT_DIR / filename, words)
+        emit(f"synth {filename}\n")
+    return True
 
 
 def ensure_uasm_side(name: str) -> None:
-    # Prefer side files derived from the frozen case hex / .v. Fresh UASM inputs diverge.
+    # Prefer side files derived from the frozen case hex and its release parameters.
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     IN_DIR.mkdir(parents=True, exist_ok=True)
-    if name == "aih05_reduce" and _synth_aih05_side():
-        return
-    if name == "aih08_rmsnorm" and _synth_aih08_side():
-        return
-    if name == "aih24_bp" and _synth_aih24_side():
-        return
+    try:
+        if name == "aih05_reduce" and _synth_aih05_side():
+            return
+        if name == "aih08_rmsnorm" and _synth_aih08_side():
+            return
+        if name == "aih24_bp" and _synth_aih24_side():
+            return
+    except Exception as exc:
+        emit(f"ensure_uasm_side: synth skipped: {exc}\n")
 
-    u2 = ROOT.parents[2]
+    ref_out = APP / name / "uasm_ref" / "out"
+    if ref_out.is_dir():
+        copied = 0
+        for path in ref_out.iterdir():
+            if path.is_file() and path.stat().st_size > 0 and path.name != "prog.hex" and not path.name.endswith("_init.hex"):
+                write_exact(OUT_DIR / path.name, path.read_bytes())
+                emit(f"cp uasm_ref {path.name}\n")
+                copied += 1
+        if copied:
+            return
+
+    try:
+        if _write_case_parameters(name):
+            return
+    except Exception as exc:
+        emit(f"ensure_uasm_side: synth skipped: {exc}\n")
+
     stem = None
-    define = None
     if name.startswith("aih"):
         digits = ""
         for ch in name[3:]:
@@ -378,10 +258,8 @@ def ensure_uasm_side(name: str) -> None:
         if not digits:
             return
         stem = "ah" + digits
-        define = "ah" + name[3:]
     elif name.startswith("coremark"):
         stem = name
-        define = name
     else:
         return
 
@@ -399,26 +277,21 @@ def ensure_uasm_side(name: str) -> None:
     # aih34/aih35 bitmatch ref_out.hex and the sim log. No UASM side file.
     if name in ("aih34_mac", "aih35_attn"):
         return
-
-    cmd = ["/usr/bin/python3", str(u2 / "run/scripts/run_sw_compile.py"), "-D", define, "-quiet_pass"]
-    emit(" ".join(cmd) + "\n")
-    proc = subprocess.run(cmd, cwd=u2)
-    if proc.returncode != 0:
-        emit(f"ensure_uasm_side: UASM rc={proc.returncode}\n")
-    for folder, dest in ((u2 / "run" / "out", OUT_DIR), (u2 / "run" / "in", IN_DIR)):
-        for path in folder.glob(stem + "*"):
-            if _side_file(path, stem):
-                write_exact(dest / path.name, path.read_bytes())
-                emit(f"cp side {path.name} -> {dest.name}\n")
+    emit(f"ensure_uasm_side: no side files in this release for {name}\n")
 
 
 def seed_case(name: str) -> None:
-    src = APP / name / "uasm_ref" / "out"
-    if not src.is_dir():
-        return
-    for path in src.iterdir():
-        if path.is_file():
-            write_exact(OUT_DIR / path.name, path.read_bytes())
+    if IN_DIR.is_dir():
+        for path in IN_DIR.iterdir():
+            if path.is_file() and path.suffix != ".hex":
+                path.unlink(missing_ok=True)
+    for sub, dest in (("out", OUT_DIR), ("in", IN_DIR)):
+        src = APP / name / "uasm_ref" / sub
+        if not src.is_dir():
+            continue
+        for path in src.iterdir():
+            if path.is_file():
+                write_exact(dest / path.name, path.read_bytes())
 
 def section_names() -> list[str]:
     names: list[str] = []
@@ -572,6 +445,10 @@ def vvp_bin() -> Path:
             continue
         if suffix == ".vrl" and path.read_bytes()[:4] != b"\x7fELF":
             continue
+        if suffix == ".vrl":
+            mode = path.stat().st_mode
+            if not mode & 0o111:
+                path.chmod(mode | 0o755)
         return path
     raise FileNotFoundError(f"hw/{stem}.vrl")
 
@@ -583,7 +460,7 @@ def vvp_bin() -> Path:
 # 被调用：run_case。
 def clear_out() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    for pattern in ("*.log", "*.hex", "*.txt", "*.json"):
+    for pattern in ("*.log", "*.hex", "*.txt", "*.json", "check_report.md", "raw/*.log"):
         for path in OUT_DIR.glob(pattern):
             try:
                 path.unlink()
@@ -601,13 +478,11 @@ def run_cmd(cmd: list[str], log_path: Path, timeout: float | None = None) -> tup
     t0 = time.perf_counter()
     rc = 1
     env = os.environ.copy()
-    # aih checkers import app.lib.* from the main repo.
-    main_root = str(ROOT.parents[2])
+    # Keep the checker import path inside rls_upc. Do not walk up into a sibling repo.
     scripts = str(ROOT / "run" / "scripts")
-    env["PYTHONPATH"] = scripts + os.pathsep + str(ROOT) + os.pathsep + main_root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-    cmodel = Path(main_root) / "app" / "c_model"
-    if cmodel.is_dir():
-        env.setdefault("U2CHIP_CMODEL_ROOT", str(cmodel))
+    env["PYTHONPATH"] = scripts + os.pathsep + str(ROOT) + (
+        os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""
+    )
     with log_path.open("w", encoding="utf-8", errors="replace") as handle:
         try:
             proc = subprocess.run(
@@ -686,15 +561,78 @@ def print_help() -> None:
 # 处理过程：0 打印用例名。1 准备 run/in 和 run/out，l1_simple 跑 C 生成 ref_out0/1.hex。2 取 case_hex 并拷贝 prog.hex。3 用 vvp_bin 取仿真文件。4 跑仿真并打印仿真 log。5 用 checker 跑检查并打印检查 log、运行时间、检查结果。命令在执行前打印。2、3、4、5 各记时间，最后一并显示。
 # 调用：checker_of、vvp_bin、close_case、clear_out、write_exact、run_cmd、fmt_dt、emit。
 # 被调用：main、run_regression。
+def forget_prog_cache() -> None:
+    """prog_hex caches run/in/prog.hex. Replacing the file must drop that cache."""
+    prog = (IN_DIR / "prog.hex").resolve()
+    cache = getattr(prog_hex, "_WORDS", None)
+    if isinstance(cache, dict):
+        cache.pop(prog, None)
+
+
+def archive_dsw(out_dir: Path) -> int:
+    """Copy dsw logs. The checker reads the original bytes, including a short last line."""
+    raw_dir = out_dir / "raw"
+    raw_dir.mkdir(exist_ok=True)
+    copied = 0
+    logs = [*out_dir.glob("dsw_*.log"), *out_dir.glob("upt*_dsw_*.log")]
+    for log_path in sorted(logs):
+        shutil.copyfile(log_path, raw_dir / log_path.name)
+        copied += 1
+    return copied
+
+
+def snapshot_out(name: str) -> None:
+    """Keep this case's hardware logs. run/out is shared and the next case clears it."""
+    if _case_log is None or not OUT_DIR.is_dir():
+        return
+    dest = _case_log.parent / (name if _batch_dir is not None else "out")
+    dest.mkdir(parents=True, exist_ok=True)
+    for path in OUT_DIR.iterdir():
+        if path.is_file():
+            shutil.copyfile(path, dest / path.name)
+        elif path.is_dir() and path.name == "raw":
+            raw_dest = dest / "raw"
+            raw_dest.mkdir(exist_ok=True)
+            for child in path.iterdir():
+                if child.is_file():
+                    shutil.copyfile(child, raw_dest / child.name)
+    if IN_DIR.is_dir():
+        sidecars = [path for path in IN_DIR.glob("*.txt") if path.is_file()]
+        if sidecars:
+            in_dest = dest / "in"
+            in_dest.mkdir(exist_ok=True)
+            for path in sidecars:
+                shutil.copyfile(path, in_dest / path.name)
+
+
+def single_log_dir(name: str) -> Path:
+    case_dir = LOG_DIR / "single" / name
+    case_dir.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    for serial in count():
+        directory = case_dir / (stamp if serial == 0 else f"{stamp}-{serial}")
+        try:
+            directory.mkdir()
+        except FileExistsError:
+            continue
+        return directory
+
+
 def run_case(name: str) -> int:
     global _case_log
-    log_root = _batch_dir or LOG_DIR
-    log_root.mkdir(parents=True, exist_ok=True)
+    if not name or name in (".", "..") or Path(name).name != name:
+        screen_only(f"invalid case name: {name!r}\n")
+        return 1
+    log_root = _batch_dir
+    if log_root is None:
+        log_root = single_log_dir(name)
+        screen_only(f"logdir {log_root.relative_to(ROOT)}\n")
     _case_log = log_root / f"{name}.log"
     write_exact(_case_log, b"")
     try:
         return _run_case(name)
     finally:
+        snapshot_out(name)
         text = ""
         if _case_log.is_file():
             text = _case_log.read_text(encoding="utf-8", errors="replace")
@@ -722,15 +660,7 @@ def _run_case(name: str) -> int:
     IN_DIR.mkdir(parents=True, exist_ok=True)
     clear_out()
     seed_case(name)
-    case_ref = APP / name / "ref_out.hex"
-    if not (case_ref.is_file() and case_ref.stat().st_size > 0):
-        repo = ROOT.parents[2]
-        script = repo / "run/scripts/utilities/build_ref_out.py"
-        emit(f"python3 {script} -case {name}\n")
-        subprocess.run(["/usr/bin/python3", str(script), "-case", name], cwd=repo)
-    if not (case_ref.is_file() and case_ref.stat().st_size > 0):
-        close_case("", "no ref_out.hex", timing_line(), "FAIL")
-        return 1
+    (IN_DIR / "ah05_input_words.txt").unlink(missing_ok=True)
 
     # 2. sw compile - coming
     
@@ -747,6 +677,7 @@ def _run_case(name: str) -> int:
     payload = case_hex.read_bytes()
     try:
         write_exact(IN_DIR / "prog.hex", payload)
+        forget_prog_cache()
         for section in prog_hex.section_names():
             (IN_DIR / section).unlink(missing_ok=True)
     except OSError as exc:
@@ -756,6 +687,7 @@ def _run_case(name: str) -> int:
     if (IN_DIR / "prog.hex").read_bytes() != payload:
         try:
             write_exact(IN_DIR / "prog.hex", payload)
+            forget_prog_cache()
         except OSError as exc:
             sw_dt = time.perf_counter() - t2
             close_case("", str(exc), timing_line(), "FAIL")
@@ -791,13 +723,9 @@ def _run_case(name: str) -> int:
         rel = "./" + sim.relative_to(ROOT).as_posix()
         emit(rel + "\n\n")
         cmd = [str(sim)] if sim.suffix == ".vrl" else ["/usr/bin/vvp", str(sim)]
-        fd, raw = tempfile.mkstemp(prefix=name + '.', suffix='.tmp')
-        os.close(fd)
-        sim_log = Path(raw)
-        try:
-            rc, vvp_text, _cmd_dt = run_cmd(cmd, sim_log, timeout=20 * 60)
-        finally:
-            sim_log.unlink(missing_ok=True)
+        rc, vvp_text, _cmd_dt = run_cmd(
+            cmd, _case_log.parent / f"{name}.vvp.log", timeout=20 * 60
+        )
         kind = "verilator " + sim.name if sim.suffix == ".vrl" else "iverilog vvp"
         header = f"-case : {name}\n-simulator : {kind}\n-cmd : {rel}\n{rel}\n"
         log_bytes = (header + vvp_text).encode("utf-8")
@@ -810,21 +738,11 @@ def _run_case(name: str) -> int:
     sim_dt = time.perf_counter() - t4
     for snap_name, snap_data in in_snap.items():
         write_exact(IN_DIR / snap_name, snap_data)
+    forget_prog_cache()
     emit(f"restore run/in hex x{len(in_snap)}\n")
-    # Drop one truncated trailing line. dsw_inst.log rows are 3 fields and stay.
-    fixed_logs = 0
-    for log_path in OUT_DIR.glob("dsw_*.log"):
-        raw_lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
-        data = [ln for ln in raw_lines if ln.strip() and not ln.lstrip().startswith("#")]
-        if len(data) < 2 or raw_lines[-1] != data[-1]:
-            continue
-        if len(data[-1].split()) >= len(data[-2].split()):
-            continue
-        raw_lines = raw_lines[:-1]
-        write_exact(log_path, ("\n".join(raw_lines) + ("\n" if raw_lines else "")).encode("utf-8"))
-        fixed_logs += 1
-    if fixed_logs:
-        emit(f"sanitize dsw logs x{fixed_logs}\n")
+    copied_logs = archive_dsw(OUT_DIR)
+    if copied_logs:
+        emit(f"archive dsw logs x{copied_logs}; checker reads those same bytes\n")
     sim_body = vvp_text.strip() if vvp_text.strip() else "-"
     #emit(f"run/log/{name}.log\n" + sim_body + "\n\n")
 
@@ -832,9 +750,9 @@ def _run_case(name: str) -> int:
     
     emit("@ 5. checking result \n")
     ensure_uasm_side(name)
-    ref_line = f"cp ./app/{name}/ref_out.hex ./run/out/ref_out.hex"
-    emit(ref_line + "\n")
-    write_exact(OUT_DIR / "ref_out.hex", case_ref.read_bytes())
+    for reference in sorted((APP / name).glob("ref*.hex")):
+        emit(f"cp ./{reference.relative_to(ROOT)} ./run/out/{reference.name}\n")
+        write_exact(OUT_DIR / reference.name, reference.read_bytes())
 
     t5 = time.perf_counter()
     try:
@@ -845,26 +763,28 @@ def _run_case(name: str) -> int:
             return 1
         emit("./" + checker.relative_to(ROOT).as_posix() + "\n")
         os.environ["PUT_CASE_LOG"] = str((OUT_DIR / "run_sim.log").resolve())
-        fd, raw = tempfile.mkstemp(prefix=name + '.', suffix='.tmp')
-        os.close(fd)
-        check_log = Path(raw)
-        try:
-            check_rc, check_text, _cmd_dt = run_cmd(
-                [sys.executable, str(checker)], check_log, timeout=180
-            )
-        finally:
-            check_log.unlink(missing_ok=True)
+        check_rc, check_text, _cmd_dt = run_cmd(
+            [sys.executable, str(checker)], _case_log.parent / f"{name}_check.log", timeout=180
+        )
         body = check_text.strip()
         if body:
             log_only(body + "\n")
-        log_ref_bitmatch(name)
         sim_bad = (
             rc != 0
             or ">> Simulation End" not in vvp_text
             or "cannot open ./run/in/prog.hex" in vvp_text
             or "Reached max sim time" in vvp_text
         )
-        check_bad = check_rc != 0 or "RESULT: FAIL" in check_text or "RESULT        : FAIL" in check_text
+        word, verdict_problem = judge_checker(check_text, check_rc)
+        if verdict_problem:
+            check_dt = time.perf_counter() - t5
+            close_case("", verdict_problem, timing_line(), "FAIL")
+            return 1
+        if word == "BLOCKED" and not sim_bad:
+            check_dt = time.perf_counter() - t5
+            close_case("", "", timing_line(), "BLOCKED")
+            return 2
+        check_bad = word != "PASS"
         bad = sim_bad or check_bad
         check_dt = time.perf_counter() - t5
         status = "FAIL" if bad else "PASS"
@@ -888,6 +808,69 @@ def _run_case(name: str) -> int:
         close_case("", str(exc), timing_line(), "FAIL")
         return 1
 
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _pack_untracked(batch: Path, names: str) -> int:
+    """Tar source files git does not track. Run products stay out of the archive."""
+    kept = 0
+    with tarfile.open(batch / "untracked.tar", "w") as archive:
+        for line in names.splitlines():
+            rel = line.strip()
+            if not rel or rel.startswith("run/log/") or rel.startswith("run/out/") or rel.startswith("run/in/"):
+                continue
+            if "__pycache__" in rel or rel.endswith(".pyc"):
+                continue
+            path = ROOT / rel
+            if path.is_file():
+                archive.add(path, arcname=rel)
+                kept += 1
+    return kept
+
+
+def write_batch_identity(batch: Path, names: list[str]) -> None:
+    """Record the code and simulator this batch actually ran."""
+    sim = vvp_bin()
+    lines = [
+        f"time: {time.strftime('%Y-%m-%d %H:%M:%S %z')}",
+        "command: python3 -B run_all.py -regression",
+        f"root: {ROOT}",
+        f"python: {sys.version.split()[0]}",
+        f"simulator: {sim}",
+        f"simulator_bytes: {sim.stat().st_size}",
+        f"simulator_sha256: {_sha256(sim)}",
+        f"case_count: {len(names)}",
+        "restore: git checkout <git_head> && git apply code.patch && tar xf untracked.tar -C <repo>",
+    ]
+    try:
+        rev = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True, stderr=subprocess.STDOUT).strip()
+        lines.append(f"git_head: {rev}")
+        lines.append("fixtures: run/in/prog.hex is replaced from the case hex on every case; run/out/dsw_di0.log is written by the simulator")
+        status = subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True, stderr=subprocess.STDOUT)
+        lines.append("git_status:")
+        lines.append(status.rstrip() or "clean")
+        patch = subprocess.check_output(
+            ["git", "diff", "--binary", "HEAD", "--", ".", ":!run/in/prog.hex", ":!run/out/dsw_di0.log"],
+            cwd=ROOT, stderr=subprocess.STDOUT,
+        )
+        write_exact(batch / "code.patch", patch)
+        untracked = subprocess.check_output(
+            ["git", "ls-files", "--others", "--exclude-standard"], cwd=ROOT, text=True, stderr=subprocess.STDOUT
+        )
+        packed = _pack_untracked(batch, untracked)
+        lines.append(f"untracked_tar: untracked.tar files {packed}")
+        lines.append("untracked:")
+        lines.append(untracked.rstrip() or "(none)")
+    except (OSError, subprocess.CalledProcessError) as exc:
+        lines.append(f"git: {exc}")
+    write_exact(batch / "identity.txt", ("\n".join(lines) + "\n").encode("utf-8"))
+
+
 # run_regression
 # 输入：无。
 # 输出：0 表示没有 FAIL，1 表示有 FAIL。
@@ -900,19 +883,22 @@ def run_regression() -> int:
     stamp = time.strftime("%Y%m%d-%H%M%S")
     _batch_dir = LOG_DIR / stamp
     _batch_dir.mkdir(parents=True, exist_ok=True)
+    write_batch_identity(_batch_dir, names)
     _summary_rows.clear()
     write_exact(_batch_dir / "summary.log", format_summary([]).encode("utf-8"))
     screen_only(f"run/log/{stamp}\n")
     sim_name = "hw/upc_rls.vrl" if _wave else "hw/upc_rls_nw.vrl"
     screen_only(f"simulator: verilator {sim_name}\n")
     screen_only("sim timeout 20min, keep log, next case\n")
-    passed = failed = skipped = 0
+    passed = failed = skipped = blocked = 0
     t0 = time.perf_counter()
-    _quiet = False
+    fixtures = (IN_DIR / "prog.hex", OUT_DIR / "dsw_di0.log")
+    originals = {path: path.read_bytes() if path.is_file() else None for path in fixtures}
+    _quiet = True
     try:
         for name in names:
             if name.startswith("l0_"):
-                record_summary(name, "")
+                record_summary(name, "", status="SKIP")
                 skipped += 1
             else:
                 try:
@@ -920,20 +906,36 @@ def run_regression() -> int:
                 except Exception as exc:
                     screen_only(f"{name}: {exc}\n")
                     failed += 1
-                    write_summary_file(passed, failed, skipped)
+                    write_summary_file(passed, failed, skipped, blocked=blocked)
                     continue
                 if rc == 0:
                     passed += 1
+                elif rc == 2:
+                    blocked += 1
                 else:
                     failed += 1
-            write_summary_file(passed, failed, skipped)
+            write_summary_file(passed, failed, skipped, blocked=blocked)
     finally:
         _quiet = False
+        for path, original in originals.items():
+            if original is None:
+                path.unlink(missing_ok=True)
+            else:
+                write_exact(path, original)
         elapsed = fmt_dt(time.perf_counter() - t0)
-        write_summary_file(passed, failed, skipped, elapsed)
+        write_summary_file(passed, failed, skipped, elapsed, blocked)
+        code = 0 if failed == 0 and blocked == 0 else 1
+        if _batch_dir is not None:
+            with (_batch_dir / "identity.txt").open("a", encoding="utf-8") as handle:
+                handle.write(
+                    f"exit_code: {code}\npass: {passed}\nfail: {failed}\nskip: {skipped}\n"
+                    f"blocked: {blocked}\nelapsed: {elapsed}\n"
+                )
         _batch_dir = None
-    screen_only(f"total {len(names)};  pass {passed};  fail {failed};  skip {skipped};  time {elapsed}\n")
-    return 0 if failed == 0 else 1
+        screen_only(
+            f"total {len(names)};  pass {passed};  fail {failed};  skip {skipped};  blocked {blocked};  time {elapsed}\n"
+        )
+    return code
 
 # main
 # 输入：argv，命令行参数。缺省时用 sys.argv[1:]。

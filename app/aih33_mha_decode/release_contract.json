@@ -1,0 +1,57 @@
+{
+  "image_sha256": "a11026fb54d6743350412fb0f352699667df827178f763859a2cabc00d370bfc",
+  "source_sha256": "2904f3156fd160475498714b2050330fa52b39ede88edf4c4b9baa6c1611b074",
+  "budget": {
+    "mode": "full",
+    "cp": [
+      293,
+      458,
+      366,
+      180
+    ],
+    "dp": [
+      54,
+      31,
+      23,
+      16
+    ],
+    "native": [
+      645,
+      637,
+      636,
+      639,
+      128,
+      95,
+      100
+    ],
+    "formal_parameters": {
+      "AH33_D_MODEL": 32,
+      "AH33_NUM_HEADS": 2,
+      "AH33_HEAD_DIM": 16,
+      "AH33_KV_LEN": 7,
+      "AH33_KV_MAX": 32,
+      "AH33_PROJECTION_PERIOD": 6,
+      "AH33_QK_START": 819,
+      "AH33_SCORE_BANK": 15,
+      "AH33_SCORE_OFFSET": 0,
+      "AH33_UPU0_CP_WORDS": 293,
+      "AH33_UPU0_DP_WORDS": 54,
+      "AH33_UPU1_CP_WORDS": 458,
+      "AH33_UPU1_DP_WORDS": 31,
+      "AH33_UPU2_CP_WORDS": 366,
+      "AH33_UPU2_DP_WORDS": 23,
+      "AH33_UPU3_CP_WORDS": 180,
+      "AH33_UPU3_DP_WORDS": 16,
+      "AH33_MAX_FIRST_SCORE": 914,
+      "AH33_MONITOR_START": 1282,
+      "AH33_POST_START": 1280,
+      "AH33_WO_W_PREFETCH": 1641,
+      "AH33_WO_TPU_PREFILL": 1642,
+      "AH33_WO_A_READER": 1665,
+      "AH33_WO_DESCRIPTOR": 1678,
+      "AH33_WO_FIRST_A": 1709,
+      "AH33_DONE_ROUTE_START": 2186,
+      "AH33_POST_SETUP": 38
+    }
+  }
+}

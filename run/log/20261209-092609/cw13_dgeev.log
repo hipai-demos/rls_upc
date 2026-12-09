@@ -1,0 +1,48 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw13_dgeev
+
+@ 2. compiling sw 
+cp ./app/cw13_dgeev/cw13_dgeev.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw13_dgeev/ref_out.hex ./run/out/ref_out.hex
+./app/cw13_dgeev/cw13_dgeev_check.py
+cw13_dgeev n=3 rotations=2 pivots=[(0, 2), (0, 1)]
+bitmatch PASS 12/12, full write pairs=97, extra_beats=0 missing_beats=0, 0 ULP
+IRAM {'uctl': 34, 'dsw': 15, 'upu0': 5, 'upu0_dp': 3, 'upu1': 5, 'upu1_dp': 3, 'upu2': 6, 'upu2_dp': 4, 'upu3': 1, 'upu4': 874, 'upu5': 266, 'upu6': 287, 'upu7': 167}; largest direct targets {'uctl': 0, 'dsw': 0, 'upu0': 0, 'upu1': 0, 'upu2': 5, 'upu3': 0, 'upu4': 465, 'upu5': 74, 'upu6': 159, 'upu7': 149}; SIMEND C8362 once
+steady II {'scan': {8}, 'rotate': {4}, 'restore': {6}}; bounds scan=4 rotate=4 restore=4
+e2e_delay = 8179 cycles (descriptor MRA C41 through commit C8220)
+=== PERFORMANCE (UPT0) ===
+dtype          : fp32
+core           : Mixed/UPT0
+alu count      : 11 (3 Heavy + 4 Medm; 7 UPU cores)
+input num      : 3
+net throughput : 4 cyc/result
+per-alu ii     : 44 alu*cyc/result
+e2e delay      : 8179 cyc
+e2e throughput : 2726 cyc/input
+=== SUMMARY ===
+bit_match      : 12
+bit_mismatch   : 0
+RESULT         : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 41.5s  ; 5-check result: 0.2s  total: 41.8s
+check result: PASS
+

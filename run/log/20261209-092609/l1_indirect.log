@@ -1,0 +1,62 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: l1_indirect
+
+@ 2. compiling sw 
+cp ./app/l1_indirect/l1_indirect.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/l1_indirect/ref_out.hex ./run/out/ref_out.hex
+./app/l1_indirect/l1_indirect_check.py
+C reference    : <rls_upc>/app/l1_indirect/l1_indirect.c (本次原始输入，直接调用原C)
+=== l1_indirect (Heavy / UPT0) ===
+比较范围：32项业务桶、29项有效记录及Q；完整写对/保护区/DONE另查
+bit_match     : 62
+bit_mismatch  : 0
+CHANNEL_RESULT: PASS
+=== PERFORMANCE (Heavy / UPT0) ===
+dtype          : uint32
+alu count      : 2 (2 Heavy + 0 Medm; 2 UPU cores)
+input num      : 32
+e2e delay      : 204 cycles (UCTL首指令至DSW接受DONE写对)
+e2e throughput : 6.375 cyc/input
+net throughput : 4.285714286 cyc/update (有效桶写对接受平均间隔)
+per-alu ii     : 8.571428571 alu*cyc/update
+C reference    : <rls_upc>/app/l1_indirect/l1_indirect.c (本次原始输入，直接调用原C)
+=== l1_indirect (Medm / UPT1) ===
+比较范围：32项业务桶、29项有效记录及Q；完整算术流/写对/保护区/DONE另查
+bit_match     : 62
+bit_mismatch  : 0
+CHANNEL_RESULT: PASS
+=== PERFORMANCE (Medm / UPT1) ===
+dtype          : uint32
+alu count      : 7 (1 Heavy + 3 Medm; 4 UPU cores)
+input num      : 32
+e2e delay      : 178 cycles (UCTL首指令至DSW接受DONE写对)
+e2e throughput : 5.5625 cyc/input
+net throughput : 4.285714286 cyc/update (有效桶写对接受平均间隔)
+per-alu ii     : 30 alu*cyc/update
+=== l1_indirect ===
+bit_match     : 124
+bit_mismatch  : 0
+RESULT: PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 4.8s  ; 5-check result: 0.3s  total: 5.2s
+check result: PASS
+

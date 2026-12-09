@@ -1,0 +1,66 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw21_L2Distance
+
+@ 2. compiling sw 
+cp ./app/cw21_L2Distance/cw21_L2Distance.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw21_L2Distance/ref_out.hex ./run/out/ref_out.hex
+./app/cw21_L2Distance/cw21_L2Distance_check.py
+UCTL IRAM=27/1024 SIMEND=C3418
+DSW IRAM=15/1024 static_routes={26: 8, 27: 9, 28: 13, 10: 20, 11: 21, 12: 11}
+M4 IRAM=284/1024 direct_targets=[3, 32, 39, 71, 138] CNT0={32: [28, 33, 28, 28, 247]}
+M5 IRAM=284/1024 direct_targets=[3, 32, 39, 71, 138] CNT0={32: [28, 33, 28, 28, 247]}
+M6 IRAM=284/1024 direct_targets=[3, 32, 39, 71, 138] CNT0={32: [28, 33, 28, 28, 247]}
+group=0 n=32 first_MRA=52 last_MRA=269 root=300 write_pair=367 commit=368 e2e=316 input_gaps=[7] intervals=31
+  MB2[1] sum=4421bf43 standard=41cb7cdd seed=41cb7ca0 corrected=41cb7cdd raw_ULP=61 final_ULP=0 abs_error=0
+group=1 n=37 first_MRA=385 last_MRA=637 root=668 write_pair=735 commit=736 e2e=351 input_gaps=[7] intervals=36
+  MB2[129] sum=4420f022 standard=41cafa69 seed=41cafa2d corrected=41cafa68 raw_ULP=60 final_ULP=1 abs_error=1.90734863281e-06
+group=2 n=32 first_MRA=753 last_MRA=970 root=1001 write_pair=1068 commit=1069 e2e=316 input_gaps=[7] intervals=31
+  MB2[257] sum=00000000 standard=00000000 seed=00000000 corrected=00000000 raw_ULP=0 final_ULP=0 abs_error=0
+group=3 n=32 first_MRA=1086 last_MRA=1303 root=1334 write_pair=1401 commit=1402 e2e=316 input_gaps=[7] intervals=31
+  MB2[385] sum=41c80000 standard=40a00000 seed=409fffda corrected=40a00000 raw_ULP=38 final_ULP=0 abs_error=0
+group=4 n=1 first_MRA=1415 last_MRA=1415 root=1446 write_pair=1513 commit=1514 e2e=99 input_gaps=[] intervals=0
+  MB2[513] sum=35800000 standard=3a800000 seed=3a7fffb7 corrected=3a800000 raw_ULP=73 final_ULP=0 abs_error=0
+group=5 n=0 reads=0 phase=empty write_pair=1527 commit=1528
+group=6 n=251 first_MRA=1545 last_MRA=3295 root=3326 write_pair=3393 commit=3394 e2e=1849 input_gaps=[7] intervals=250
+  MB2[769] sum=459552e7 standard=428a405c seed=428a405c corrected=428a405c raw_ULP=0 final_ULP=0 abs_error=0
+ordered_difference_square_prefix=1155/1155 Newton_stages=24/24 clean_C_vs_ordered_cmodel=7/7
+raw_SFU max_ULP=73 max_abs=0.000116348266602; corrected max_ULP=1 max_abs=1.90734863281e-06 allowed_ULP=2
+whole first_MRA=52 last_commit=3394 e2e=3342
+UDM_write_bitmatch=7/7 extra_beats=0 missing_beats=0 SIMEND=1
+=== PERFORMANCE (32 input pairs / UPT0) ===
+dtype          : fp32
+core           : Medm/UPT0
+alu count       : 6 (2 for addresses, 3 FP32 lanes, 1 for publication)
+input num       : 32
+net throughput  : 7 cyc/result
+per-alu ii      : 42 alu*cyc/result
+ii bound        : 7 cyc/pair
+e2e delay       : 316 cyc (first MRA to sole MB2 commit)
+e2e throughput  : 9.875 cyc/input
+=== SUMMARY ===
+bit_match       : 7
+bit_mismatch    : 0
+RESULT          : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 17.2s  ; 5-check result: 0.2s  total: 17.5s
+check result: PASS
+

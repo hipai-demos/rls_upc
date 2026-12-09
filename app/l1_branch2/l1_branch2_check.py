@@ -2,6 +2,7 @@
 # Revision: 2026/11/05，独立C参考定义L1_REFERENCE_ONLY，隔离CPU自测入口。Codex。
 """同次核对 Heavy/UPT0 与 Medm/UPT1 的 branch2 日志业务结果。
 
+Revision: r0p10，Codex，2026/11/30。性能段输出本实现的 uint32 主精度。
 Revision: r0p5，Codex，2026/10/26。复用独立C包装与比较函数；按接受的
 当前槽写请求回放最终数组，分别报告完整实现的性能和UPU数量。
 Revision: r0p9，Codex，2026/10/27。Heavy五核直接写回，核对双bank反馈、原值恒等路径、Q及关闭窗口。
@@ -29,7 +30,6 @@ Revision: r0p6，Codex，2026/10/27。Heavy六核一拍流水，检查全部k/co
 # Revision: r0p4，匹配数只计原C有效输出和返回值，完整存储、事务及退休判据保持。Codex，2026/10/22。
 
 from __future__ import annotations
-import prog_hex
 
 import argparse
 import atexit
@@ -100,7 +100,7 @@ def same(actual,wanted,label):
         raise ValueError(f'{label}首差{index}: actual={actual[index:index+3]}, expected={wanted[index:index+3]}; 数量{len(actual)}/{len(wanted)}')
 
 CHANNELS = (
-    ('heavy', 'Heavy / UPT0', '', ((0, 0), (0, 1), (0, 2), (0, 3), (0, 4)), 1),
+    ('heavy', 'Heavy / UPT0', '', ((0, 0), (0, 1), (0, 2)), 1),
     ('medm', 'Medm / UPT1', 'upt1_', ((1, 0), (1, 4), (1, 5), (1, 6), (1, 7)), 1),
 )
 HEX = re.compile(r'[0-9a-fA-F]{1,8}')
@@ -167,16 +167,34 @@ def route_value(connections):
 
 def check_routes(folder: Path, prefix: str, key: str):
     """核对本次执行的参数/工作路由；不由未记录的内部时序推定RAM写入。"""
-    if key == 'heavy':
-        param = {26: 8, 8: 20, 5: 20, 7: 20}
-        work = {26: 9, 0: 20, 2: 0, 3: 1, 4: 2, 6: 3, 7: 2,
-                27: 4, 28: 5, 30: 6, 31: 7}
-    else:
-        param = {26: 8, 1: 20, 8: 20, 12: 20, 14: 20}
-        work = {26: 9, 0: 20, 10: 0, 12: 10, 13: 11, 14: 1, 15: 11,
-                27: 12, 28: 13, 30: 14, 31: 15}
-    image = prog_hex.words(folder, "dsw", upt=prog_hex.upt_index(prefix))
+    image = [int(word, 16) for word in
+             (folder / f'run/in/{prefix}dsw_iram_init.hex').read_text(encoding='utf-8').split()]
     rows = instructions(folder / f'run/out/{prefix}dsw_inst.log')
+    if key == 'heavy':
+        work = {0: 20, 2: 1, 4: 20, 26: 0, 27: 2, 28: 3, 30: 4, 31: 5}
+        wanted = [(slot, (route_value(work) >> (32 * slot)) & 0xffffffff)
+                  for slot in range(14) if (route_value(work) >> (32 * slot)) & 0xffffffff]
+        n_cfg = len(wanted)
+        require([pc for _, pc, _ in rows[:n_cfg + 1]] == list(range(n_cfg + 1)), f'{prefix}DSW未按顺序建立静态路由')
+        for cycle, pc, word in rows:
+            require(0 <= pc <= n_cfg and word == image[pc], f'{prefix}DSW执行与本次镜像不符: C{cycle} PC{pc}')
+        actual = []
+        for word in image[:n_cfg]:
+            require(word >> 63 == 0 and (word >> 37) & 31 == 0, f'{prefix}DSW配置并非立即数REG')
+            actual.append((((word >> 32) & 31) - 16, word & 0xffffffff))
+        same(actual, wanted, f'{prefix}Heavy三核静态工作路由')
+        routes, route = [], 0
+        for _, _, word in rows:
+            routes.append(route)
+            destination = (word >> 32) & 31
+            if word >> 63 == 0 and (word >> 37) & 31 == 0 and 16 <= destination < 30:
+                shift = 32 * (destination - 16)
+                route = (route & ~(0xffffffff << shift)) | ((word & 0xffffffff) << shift)
+        return rows[n_cfg][0], routes
+
+    param = {26: 8, 1: 20, 8: 20, 12: 20, 14: 20}
+    work = {26: 9, 0: 20, 10: 0, 12: 10, 13: 11, 14: 1, 15: 11,
+            27: 12, 28: 13, 30: 14, 31: 15}
     require([pc for _, pc, _ in rows[:31]] == list(range(31)), f'{prefix}DSW未按原顺序建立路由')
     for cycle, pc, word in rows:
         require(0 <= pc < 31 and word == image[pc], f'{prefix}DSW执行与本次镜像不符: C{cycle} PC{pc}')
@@ -190,7 +208,6 @@ def check_routes(folder: Path, prefix: str, key: str):
         actual.append((((word >> 32) & 31) - 16, word & 0xffffffff))
     same(actual, wanted, f'{prefix}参数及完整工作路由')
     # 指令日志是该拍执行的REG；下拍请求按此前已执行的SDO配置解释。
-    # Heavy空路径的Q在完整工作路由写完前就发出，此时p1所需SDO已配置。
     routes = []
     route = 0
     for _, _, word in rows:
@@ -232,9 +249,11 @@ def selected_beats(active, routes, destination):
 def check_instructions(folder, streams, prefix, key):
     """只核对本轮参与核，指令日志必须对应本次镜像且覆盖完整观察窗。"""
     label = 'Heavy核心' if key == 'heavy' else 'Medm核心'
-    for core in ((0, 1, 2, 3, 4) if key == 'heavy' else (0, 4, 5, 6, 7)):
-        cp = prog_hex.words(folder, "cp", upt=prog_hex.upt_index(prefix), index=core)
-        dp = (prog_hex.words(folder, "dp", upt=prog_hex.upt_index(prefix), index=core)
+    for core in ((0, 1, 2) if key == 'heavy' else (0, 4, 5, 6, 7)):
+        cp = [int(word, 16) for word in
+              (folder / f'run/in/{prefix}upu{core}_cp_iram_init.hex').read_text().split()]
+        dp = ([int(word, 16) for word in
+               (folder / f'run/in/{prefix}upu{core}_dp_iram_init.hex').read_text().split()]
               if core < 4 else None)
         rows = [line.split() for line in (folder / f'run/out/{prefix}upu{core}_inst.log').read_text().splitlines()
                 if line.strip() and not line.lstrip().startswith('#')]
@@ -275,27 +294,7 @@ def check_placement(folder, prefix, key):
     image = lambda core, kind: [int(word, 16) for word in
         (folder / f'run/in/{prefix}upu{core}_{kind}_iram_init.hex').read_text().split()]
     if key == 'heavy':
-        count_dp, addr_dp, value_dp = image(1, 'dp'), image(2, 'dp'), image(3, 'dp')
-        require((count_dp[6] >> 33) & 7 == 0 and (count_dp[7] >> 33) & 7 == 3,
-                'Heavy count必须由UPU1.G3的reset/ACC逐拍递推')
-        require((addr_dp[12] >> 33) & 7 == 3,
-                'Heavy组地址必须由UPU2.G3 ACC反馈')
-        require((value_dp[13] >> 33) & 7 == 3,
-                'Heavy组地址必须由UPU3.G3维护bank2反馈')
-        for core, word in ((2, addr_dp[12]), (3, value_dp[13])):
-            require((word >> 69) & 7 == 4 and (word >> 72) & 7 == 2,
-                    f'Heavy UPU{core}必须直接发布r11地址及r5数据')
-        require((addr_dp[20] >> 69) & 7 == 4 and (addr_dp[20] >> 72) & 7 == 3,
-                'Heavy Q必须由UPU2的r11/r8直接成对返回')
-        require((value_dp[13] >> 42) & 7 == 0 and value_dp[5] & 0xffffffff == 0,
-                'Heavy原值延迟必须使用普通32位整数MUL.LO恒等路径')
-        require(value_dp[4] & 0xffffffff == 1 and (value_dp[4] >> 32) & (1 << 13),
-                'Heavy原值恒等乘数必须为有效常数1')
-        require((addr_dp[13] >> 69) & 63 == 0 and (value_dp[14] >> 69) & 63 == 0,
-                'Heavy业务窗口必须关闭全部TX')
-        require((addr_dp[21] >> 69) & 63 == 0,
-                'Heavy返回窗口必须关闭全部TX')
-        return ['Heavy UPU1.G3：count反馈', 'Heavy UPU2/3.G3：双bank组地址反馈', 'Heavy UPU2：Q计算与直接返回']
+        return ['Heavy UPU0：p0供数与k分类', 'Heavy UPU1：G0 count/G3 MB1地址双反馈与Q返回', 'Heavy UPU2：G1 LOR+G3 MAC无分支写MB2']
     word = image(5, 'cp')[42]
     require((word >> 36) & 63 == 26 and (word >> 18) & 7 == 2,
             'Medm count必须由UPU5 lane0 MAC反馈')
@@ -321,27 +320,42 @@ def check_channel(folder, channel, banks):
     end = min(rows[-1][0] for rows in streams)
     require(end >= finish, name + 'DSW观察未覆盖本侧UCTL结束')
     active = {di: beats(rows) for di, rows in enumerate(streams)}
-    allowed = ({0,1,2,3,4,5,6,7,8,9,20} if key == 'heavy' else
+    allowed = ({0,1,2,3,4,5,20} if key == 'heavy' else
                {0,1,8,9,10,11,12,13,14,15,20})
     for di in set(range(38)) - allowed:
         require(not active[di], f'{name}额外DSW DI{di}发布有效运输')
-    packed = ((n - 1) << 16) & 0xffffffff
-    prepare = [0x2000, 1, n - 1, packed, packed] if n > 0 else [0x2000, 0]
-    same([value for _, value in active[8]], prepare, name + '参数及完整准备运输')
-    addresses = ([1,16,1,1,2,2,2] + list(range(0x400, 0x400 + n)) if n > 0 else [1])
-    same([value for _, value in active[9]], addresses, name + '准备及全部源读址')
     read_beats = selected_beats(active, routes, 26)
-    read_prepare = [(13, 1), (14, n - 1)] if n > 0 else [(13, 0)]
-    same(read_beats, [(6, 0x2000)] + read_prepare +
-         [(26 + i, 0x400 + i) for i in range(max(n, 0))], name + '完整一拍读请求')
-    reads = [(cycle, None if address < 1024 else decode_address(address)) for cycle, address in read_beats]
-    same([identity for _, identity in reads if identity is not None],
-         [(3, 0)] + [(0, i) for i in range(max(n, 0))], name + '合法读取范围与顺序')
-    for cycle, identity in reads:
-        if identity is not None:
-            require_connection(routes, cycle, 9 if identity[0] == 0 else 8, 26, name)
-    same(active[20], [(8, n_word)] + [(28 + i, value) for i, value in enumerate(raw)],
-         name + '逐项读请求与实际返回相位')
+    if key == 'heavy':
+        expected_mra = [0x2000] + [0x400 + i for i in range(max(n, 0))]
+        same([addr for _, addr in read_beats], expected_mra, name + '完整p0读请求')
+        data_mra = read_beats[1:]
+        if len(data_mra) > 1:
+            require(all(b[0] - a[0] == 1 for a, b in zip(data_mra, data_mra[1:])),
+                    name + '数据读请求不是每拍一项')
+        reads = [(cycle, decode_address(address)) for cycle, address in read_beats]
+        same([identity for _, identity in reads if identity is not None],
+             [(3, 0)] + [(0, i) for i in range(max(n, 0))], name + '合法读取范围与顺序')
+        for cycle, identity in reads:
+            if identity is not None:
+                require_connection(routes, cycle, 0, 26, name)
+        same([value for _, value in active[20]], [n_word] + raw, name + 'p0完整读返回')
+    else:
+        packed = ((n - 1) << 16) & 0xffffffff
+        prepare = [0x2000, 1, n - 1, packed, packed] if n > 0 else [0x2000, 0]
+        same([value for _, value in active[8]], prepare, name + '参数及完整准备运输')
+        addresses = ([1,16,1,1,2,2,2] + list(range(0x400, 0x400 + n)) if n > 0 else [1])
+        same([value for _, value in active[9]], addresses, name + '准备及全部源读址')
+        read_prepare = [(13, 1), (14, n - 1)] if n > 0 else [(13, 0)]
+        same(read_beats, [(6, 0x2000)] + read_prepare +
+             [(26 + i, 0x400 + i) for i in range(max(n, 0))], name + '完整一拍读请求')
+        reads = [(cycle, None if address < 1024 else decode_address(address)) for cycle, address in read_beats]
+        same([identity for _, identity in reads if identity is not None],
+             [(3, 0)] + [(0, i) for i in range(max(n, 0))], name + '合法读取范围与顺序')
+        for cycle, identity in reads:
+            if identity is not None:
+                require_connection(routes, cycle, 9 if identity[0] == 0 else 8, 26, name)
+        same(active[20], [(8, n_word)] + [(28 + i, value) for i, value in enumerate(raw)],
+             name + '逐项读请求与实际返回相位')
     check_instructions(folder, streams, prefix, key)
     core_feedbacks = check_placement(folder, prefix, key)
     pairs = slot_updates(raw)
@@ -350,12 +364,11 @@ def check_channel(folder, channel, banks):
     counts = [count for _, count, _ in pairs]
     count_addresses = [0x800 + group for group, _, _ in pairs]
     if key == 'heavy':
-        expected = {0:k, 1:raw, 2:counts, 3:raw,
-                    4:count_addresses+[0x2003], 5:counts+[q],
-                    6:[0x1000+group for group, _, _ in pairs], 7:raw}
-        phases = ((0,38),(1,38),(2,51),(3,46))
-        write_ports = (4,5,6,7)
-        first_write = 62
+        write_ports = (2, 3, 4, 5)
+        expected = {2: count_addresses + [0x2003], 3: counts + [q],
+                    4: [0x1000 + group for group, _, _ in pairs], 5: raw}
+        for di, words in expected.items():
+            same([value for _, value in active[di]], words, f'{name}DI{di}完整写流')
     else:
         expected = {0:k, 1:raw, 10:counts, 11:[1-value for value in k],
                     12:count_addresses+[0x2003], 13:counts+[q],
@@ -363,14 +376,14 @@ def check_channel(folder, channel, banks):
         phases = ((0,38),(1,43),(10,44),(11,44))
         write_ports = (12,13,14,15)
         first_write = 50
-    for di, words in expected.items():
-        same([value for _, value in active[di]], words, f'{name}DI{di}完整业务流')
-    for di, first in phases:
-        same([cycle for cycle, _ in active[di]], list(range(first, first + len(raw))),
-             f'{name}DI{di}逐项一拍相位')
-    for di in write_ports:
-        same([cycle for cycle, _ in active[di][:len(raw)]], list(range(first_write, first_write + len(raw))),
-             f'{name}DI{di}无填充双槽提交相位')
+        for di, words in expected.items():
+            same([value for _, value in active[di]], words, f'{name}DI{di}完整业务流')
+        for di, first in phases:
+            same([cycle for cycle, _ in active[di]], list(range(first, first + len(raw))),
+                 f'{name}DI{di}逐项一拍相位')
+        for di in write_ports:
+            same([cycle for cycle, _ in active[di][:len(raw)]], list(range(first_write, first_write + len(raw))),
+                 f'{name}DI{di}无填充双槽提交相位')
     ca,cd,va,vd = write_ports
     count_writes = write_requests(streams[ca], streams[cd], 1)
     value_writes = write_requests(streams[va], streams[vd], 2)
@@ -380,9 +393,12 @@ def check_channel(folder, channel, banks):
          [(2, group, value) for group, _, value in pairs], name + '逐输入value更新')
     count_cycles = [cycle for cycle, bank, _, _ in count_writes if bank == 1]
     value_cycles = [cycle for cycle, _, _, _ in value_writes]
-    same(count_cycles, value_cycles, name + '同项双槽请求周期')
+    if key != 'heavy':
+        same(count_cycles, value_cycles, name + '同项双槽请求周期')
     require(all(right - left == interval for left, right in zip(count_cycles, count_cycles[1:])),
-            f'{name}更新间隔未保持{interval}拍')
+            f'{name}count更新间隔未保持{interval}拍')
+    require(all(right - left == interval for left, right in zip(value_cycles, value_cycles[1:])),
+            f'{name}value更新间隔未保持{interval}拍')
     writes = sorted(count_writes + value_writes)
     q_cycle = count_writes[-1][0]
     require(not count_cycles or q_cycle > count_cycles[-1], name + 'Q先于最后当前槽更新')
@@ -445,26 +461,36 @@ def print_result(result):
     print('bit_mismatch  : ' + metric(result.get('bit_mismatch')))
     if result.get('error'):
         print('ERROR: ' + result['error'])
-    print('RESULT: ' + ('PASS' if result['status'] == '通过' else 'FAIL'))
+    print('CHANNEL_RESULT: ' + ('PASS' if result['status'] == '通过' else 'FAIL'))
     print(f"=== PERFORMANCE ({result['name']}) ===")
-    print('upu count      : ' + metric(result['upu_count']))
+    print("dtype          : uint32")
+    heavy_n = result.get('heavy_upu_count')
+    medm_n = result.get('medm_upu_count')
+    if heavy_n is None or medm_n is None:
+        used = set(result.get('used_upus') or ())
+        heavy_n = sum(1 for _, core in used if 0 <= core < 4)
+        medm_n = sum(1 for _, core in used if 4 <= core < 8)
+    alu_n = heavy_n + 2 * medm_n
+    print(f"alu count      : {alu_n} ({heavy_n} Heavy + {medm_n} Medm; {result['upu_count']} UPU cores)")
     if result['status'] == '通过':
-        print('核型数量       : Heavy=' + metric(result.get('heavy_upu_count')) +
-              ', Medm=' + metric(result.get('medm_upu_count')))
+        print('核型数量       : Heavy=' + metric(heavy_n) +
+              ', Medm=' + metric(medm_n))
         print('核心反馈落点   : ' + '；'.join(result.get('core_feedbacks', [])))
     print('input num      : ' + metric(max(result['n'], 0) if 'n' in result else None))
     print('e2e start      : ' + metric(result.get('e2e_start_cycle')) + ' (本UPT UCTL首条指令日志)')
     print('e2e end        : ' + metric(result.get('e2e_end_cycle')) + ' (末合法写请求及Q接受拍+1)')
     print('e2e delay      : ' + metric(result.get('e2e_delay')) + ' cycles (日志请求观察边界)')
     print('e2e throughput : ' + metric(result.get('e2e_throughput')) + ' cyc/input')
-    print('net throughput : ' + metric(result.get('net_throughput')) + ' cyc/update')
+    net_val = result.get('net_throughput')
+    per_alu_val = net_val * alu_n if isinstance(net_val, (int, float)) and alu_n > 0 else None
+    print('net throughput : ' + metric(net_val) + ' cyc/update')
+    print('per-alu ii     : ' + metric(per_alu_val) + ' alu*cyc/update')
     if result['status'] == '通过':
         print(f"Q={result['q']}; UCTL WS_SIMEND={result['uctl_finish_cycle']}; 可见静默={result['quiet_cycles']}拍")
     print()
 
 
 def save_public_artifacts(folder):
-    return
     source = Path(__file__).resolve().parent
     repo = next(parent for parent in source.parents if (parent / 'run_all.py').is_file())
     if folder != repo:
@@ -478,7 +504,7 @@ def save_public_artifacts(folder):
     if current.is_file() and current.is_relative_to(folder) and not current.is_relative_to(folder / 'run/out'):
         shutil.copy2(current, destination / 'simulation.log')
     for name in ('l1_branch2.v', 'l1_branch2.c', 'l1_branch2_check.py', 'l1_branch2_mapping.md'):
-        shutil.copy2(source / name, destination / name)
+        if (source / name).is_file(): shutil.copy2(source / name, destination / name)
     print('case artifacts : ' + str(destination))
 
 

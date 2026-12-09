@@ -1,0 +1,71 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: l1_dep
+
+@ 2. compiling sw 
+cp ./app/l1_dep/l1_dep.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp uasm_ref l1_parameters.txt
+cp uasm_ref ref_out1.hex
+cp uasm_ref ref_out0.hex
+cp ./app/l1_dep/ref_out.hex ./run/out/ref_out.hex
+./app/l1_dep/l1_dep_check.py
+l1_dep：同次运行 Heavy/UPT0 + Medm/UPT1；N=32；种子=00000001/00000001
+root           : <rls_upc>
+Heavy / UPT0: bit_match=32, bit_mismatch=0, extra_beats=0, missing_beats=0
+Heavy / UPT0: DI valid/ready=True；WS_SIMEND=219；尾部观察=187 拍
+=== PERFORMANCE (Heavy / UPT0) ===
+dtype          : uint32
+alu count      : 1 (1 Heavy + 0 Medm; 1 UPU cores)
+log            : <rls_upc>/run/out/dsw_di0.log (32 vld=1 beats)
+input num      : 32
+first / last   : 12 / 43
+net throughput : 1 cyc/result
+per-alu ii     : 1 alu*cyc/result
+e2e start      : cyc=0 (uctl first inst after reset)
+e2e end        : cyc=45 (last vld beat + 2 原统计补偿)
+e2e delay      : 45 cycles
+e2e throughput : 1.4062 cyc/input
+Medm / UPT1: bit_match=32, bit_mismatch=0, extra_beats=0, missing_beats=0
+Medm / UPT1: DI valid/ready=True；WS_SIMEND=219；尾部观察=189 拍
+=== PERFORMANCE (Medm / UPT1) ===
+dtype          : uint32
+alu count      : 2 (0 Heavy + 1 Medm; 1 UPU cores)
+log            : <rls_upc>/run/out/upt1_dsw_di8.log (32 vld=1 beats)
+input num      : 32
+first / last   : 10 / 41
+net throughput : 1 cyc/result
+per-alu ii     : 2 alu*cyc/result
+e2e start      : cyc=0 (uctl first inst after reset)
+e2e end        : cyc=43 (last vld beat + 2 原统计补偿)
+e2e delay      : 43 cycles
+e2e throughput : 1.3438 cyc/input
+=== SUMMARY ===
+channels      : 2
+bit_match     : 64
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+case artifacts : <rls_upc>/run/compiler-ai/l1/l1_dep/20261209-092646-380408
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 1.3s  ; 5-check result: 0.2s  total: 1.5s
+check result: PASS
+

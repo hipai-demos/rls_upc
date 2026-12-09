@@ -1,0 +1,89 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih08_rmsnorm
+
+@ 2. compiling sw 
+cp ./app/aih08_rmsnorm/aih08_rmsnorm.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+synth aih08_parameters.txt
+cp ./app/aih08_rmsnorm/ref_out.hex ./run/out/ref_out.hex
+./app/aih08_rmsnorm/ah08_rmsnorm_check.py
+case artifacts : /tmp/u2-odpzoikg/20261209-093327-303546
+ah08_rmsnorm：FP32 16x16 RMSNorm，两套方案分别验收
+root           : /tmp/u2-odpzoikg/20261209-093327-303546
+reference      : cmodel
+写入端点       : UDM最终业务写接受；连续就绪软件模型，源DI接受后1拍
+输入工作量     : 每套256项原始x；bank2重读、gamma、地址表和行和搬运纳入端到端时间
+
+=== cmodel vs UPU (Mixed / UPT0) ===
+ref : /tmp/u2-odpzoikg/20261209-093327-303546/run/out/cmodel.hex (256 words)
+log : /tmp/u2-odpzoikg/20261209-093327-303546/run/out/dsw_di7.log (256 vld=1 beats)
+compare_len : 256
+bit_match   : 256
+bit_mismatch: 0
+extra_beats : 0
+missing_beats: 0
+writeback      : True / {'output0/write_address': 256, 'output0/write_data': 256}
+原始x接受      : 256 items, cyc=41..1826, intervals=[7] cyc/input (本UPT bank0 DI20)
+=== PERFORMANCE (Mixed / UPT0) ===
+upu count      : 5
+核型与分工     : 3 Heavy + 2 Medm，Medm5 lane1归约/lane0系数，Medm4业务写地址
+input num      : 256
+net throughput : 6.647 cyc/result (最终写数据流)
+e2e start      : cyc=0 (本UPT UCTL首指令)
+e2e end        : cyc=1946 (UDM业务写接受)
+e2e delay      : 1946 cycles
+e2e throughput : 7.602 cyc/input
+
+=== cmodel vs UPU (Interleave / UPT1) ===
+ref : /tmp/u2-odpzoikg/20261209-093327-303546/run/out/cmodel.hex (256 words)
+log : /tmp/u2-odpzoikg/20261209-093327-303546/run/out/upt1_dsw_di7.log (256 vld=1 beats)
+compare_len : 256
+bit_match   : 256
+bit_mismatch: 0
+extra_beats : 0
+missing_beats: 0
+writeback      : True / {'output0/write_address': 256, 'output0/write_data': 256}
+原始x接受      : 256 items, cyc=54..309, intervals=[1] cyc/input (本UPT bank0 DI20)
+=== PERFORMANCE (Interleave / UPT1) ===
+upu count      : 7
+核型与分工     : 4 Heavy + 3 Medm，八行有序累加、独立系数，平方核复用最终写地址
+input num      : 256
+net throughput : 3.235 cyc/result (最终写数据流)
+e2e start      : cyc=0 (本UPT UCTL首指令)
+e2e end        : cyc=1333 (UDM业务写接受)
+e2e delay      : 1333 cycles
+e2e throughput : 5.207 cyc/input
+
+=== NUMERICAL (cmodel / standard C) ===
+model vs C bits: 452 differences (两套合计)
+UPU vs C bits  : 452 differences
+max abs error  : 9.05990601e-06 (cmodel vs standard C)
+
+=== SUMMARY ===
+bit_match     : 512
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 11.9s  ; 5-check result: 0.6s  total: 12.5s
+check result: PASS
+

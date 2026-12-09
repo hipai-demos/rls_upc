@@ -4,37 +4,29 @@ Revision: r0p1 / 2026-10-27 / ym+gpt-6-astra：新增单UPT六拍QKV及同次原
 Revision: r0p2 / 2026-11-05 / ym+gpt-6-astra：完整检查统一打印性能与最终y逐位统计，新增只读存档重放。
 Revision: r0p3 / 2026-11-05 / ym+gpt-6-astra：完整Decode直接装配正式.v，独立参考使用同一.c中的两个整数入口。
 Revision: r0p4 / 2026-11-06 / ym+gpt-6-astra：默认检查公共.vrl运行，保留原验收及未观测项；旧Icarus仅显式指定。
+Revision: r0p5 / 2026-11-30 / Codex：性能段输出本实现的 int32 主精度。
 修订 2026-11-06 / ym+gpt-6-astra：公共regression按y/KV及写回协议判定，内部观测保留调试；公共性能以时钟0到末y写请求统计。
 修订 2026-11-11 / ym+gpt-6-astra：开发阶段显式保存原始输入；正式装配只加载交付文件。
 复用06_MHA_decode的Native流式体与当前接口QKV地址核；本目录不读hw/design。
 """
 from __future__ import annotations
-import prog_hex
-import atexit
 import argparse, ctypes, hashlib, json, os, random, re, shlex, shutil, subprocess, sys, tempfile
 from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 HERE=Path(__file__).resolve().parent
-CASE_V="ah33_mha_decode.v"
-CASE_C="ah33_mha_decode.c"
 ROOT=HERE.parents[2]
 MASK=0xffffffff
 BT=chr(96)
 MODEL=ROOT/"run/compiler-ai/aihot/ah31_mha_decode/model-upu7-load-45811735/upc_upu7_load.vvp"
 MODEL_ORIGIN=MODEL
-def _scratch(name):
-    base = Path(tempfile.mkdtemp(prefix="u2-"))
-    atexit.register(shutil.rmtree, base, True)
-    return base / str(name)
-
 def write(p,s): p.parent.mkdir(parents=True,exist_ok=True);p.write_text(s,encoding="utf-8",newline="\n")
 def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
 def model_with_upu7_image(path):
     """用户授权的启动装载补齐；沿用模型已有初始化线程，不改运算和时序逻辑。"""
     digest=sha(path)
-    directory=_scratch('model-upu7-load-'+digest[:8])
+    directory=ROOT/'run/compiler-ai/aihot/ah33_mha_decode'/('model-upu7-load-'+digest[:8])
     target=directory/'upc_upu7_load.vvp';record=directory/'loader.json'
     if record.exists():
         binding=json.loads(record.read_text())
@@ -1353,20 +1345,22 @@ def regression_statistics(report, tr, ref, actual):
     report["summary"] = {"bit_match": matched, "bit_mismatch": mismatched,
                          "extra_beats": extra, "missing_beats": missing,
                          "RESULT": report["result"]}
+    # MHA Decode 业务乘积：QKV(3*32*32) + QK(2*8*16) + PV(2*8*16) + Wo(32*32) = 4608
+    products = 3 * 32 * 32 + 2 * 8 * 16 + 2 * 8 * 16 + 32 * 32
     cycles = [r[0] for r in outputs]
     end = max(cycles) if passed and cycles else None
     report["performance"] = {
-        "upu_count": 8, "input_num": len(ref["x"]),
-        "net_throughput": (max(cycles)-min(cycles))/(len(cycles)-1)
-        if passed and len(cycles)>1 else None,
-        "net_unit": "cyc/result", "e2e_start_cycle": 0, "e2e_end_cycle": end,
-        "e2e_delay": end, "e2e_throughput": end/len(ref["x"]) if end is not None else None,
-        "e2e_unit": "cyc/input", "scope": "public_clock0_to_last_y_write_request",
+        "upu_count": 8, "input_num": products,
+        "net_throughput": (max(cycles) - min(cycles)) / products
+        if passed and len(cycles) > 1 else None,
+        "net_unit": "cyc/product", "e2e_start_cycle": 0, "e2e_end_cycle": end,
+        "e2e_delay": end, "e2e_throughput": end / products if end is not None else None,
+        "e2e_unit": "cyc/product", "scope": "public_clock0_to_last_y_write_request",
     }
 
 
 def full_statistics(report,tr,ref,actual):
-    """原始x为工作量，最终y写流为net；业务完成沿用模型时钟原点口径。"""
+    """业务乘积为工作量，最终y写流按乘积归一化；业务完成沿用模型时钟原点口径。"""
     if report.get("validation_profile") == "regression":
         regression_statistics(report, tr, ref, actual)
         return
@@ -1382,16 +1376,17 @@ def full_statistics(report,tr,ref,actual):
             and matched==len(addresses) and not extra and not missing)
     end=(report.get('effective') if report.get('effective') is not None
          else max(cycles) if cycles else None) if passed else None
+    products=3*32*32+2*8*16+2*8*16+32*32
     report['summary']={
         'bit_match':matched,'bit_mismatch':len(addresses)-matched,
         'extra_beats':extra,'missing_beats':missing,'RESULT':'PASS' if passed else 'FAIL'}
     report['performance']={
-        'upu_count':8,'input_num':len(ref['x']),
-        'net_throughput':(max(cycles)-min(cycles))/(len(cycles)-1)
+        'upu_count':8,'input_num':products,
+        'net_throughput':(max(cycles)-min(cycles))/products
         if passed and len(cycles)>1 else None,
-        'net_unit':'cyc/result','e2e_start_cycle':0,'e2e_end_cycle':end,
-        'e2e_delay':end,'e2e_throughput':end/len(ref['x']) if end is not None else None,
-        'e2e_unit':'cyc/input'}
+        'net_unit':'cyc/product','e2e_start_cycle':0,'e2e_end_cycle':end,
+        'e2e_delay':end,'e2e_throughput':end/products if end is not None else None,
+        'e2e_unit':'cyc/product'}
 
 
 def print_regression_report(folder, report, *, replay=False):
@@ -1408,18 +1403,20 @@ def print_regression_report(folder, report, *, replay=False):
     unobserved = report.get("unobserved_checks", [])
     print(f"调试诊断       : 未观测{len(unobserved)}项、已观测失败{len(debug_failed)}项；保留报告明细，不作为回归门槛")
     print("\n=== PERFORMANCE (Heavy / UPT0) ===")
-    print(f"upu count      : {performance['upu_count']}")
+    print("dtype          : int32")
+    print(f"alu count      : 12 (4 Heavy + 4 Medm; {performance['upu_count']} UPU cores; 1 TPU)")
     print("核型与分工     : 4 Heavy + 4 Native；另有1 TPU，不计入UPU数量")
-    print(f"input num      : {performance['input_num']} (原始x，1 token × 32元素)")
+    print(f"input num      : {performance['input_num']} products (MHA Decode业务乘积)")
     net = performance["net_throughput"]
-    print(f"net throughput : {net:.4g} cyc/result (最终y写请求平均间隔)" if net is not None
+    print(f"net throughput : {net:.4g} cyc/product (最终y写请求区间，按业务乘积归一化)" if net is not None
           else "net throughput : N/A")
+    print(f"per-alu ii     : {net * 12:.4g} alu*cyc/product" if net is not None else "per-alu ii     : N/A")
     end, delay = performance["e2e_end_cycle"], performance["e2e_delay"]
     print("e2e start      : 0 (公共模型时钟原点)")
     print(f"e2e end        : {end if end is not None else 'N/A'} (末次y业务写请求，公共cyc)")
     print(f"e2e delay      : {str(delay)+' cycles' if delay is not None else 'N/A'}")
     throughput = performance["e2e_throughput"]
-    print(f"e2e throughput : {throughput:.4g} cyc/input (e2e delay / input num)" if throughput is not None
+    print(f"e2e throughput : {throughput:.4g} cyc/product (e2e delay / products)" if throughput is not None
           else "e2e throughput : N/A")
     print("\n=== SUMMARY ===")
     for field in ("bit_match", "bit_mismatch", "extra_beats", "missing_beats", "RESULT"):
@@ -1452,18 +1449,20 @@ def print_full_report(folder,report,*,replay=False):
     elif summary['RESULT']=='FAIL' and not unobserved:
         print('ERROR: final y validation failed')
     print('\n=== PERFORMANCE (Heavy / UPT0) ===')
-    print(f"upu count      : {performance['upu_count']}")
+    print("dtype          : int32")
+    print(f"alu count      : 12 (4 Heavy + 4 Medm; {performance['upu_count']} UPU cores; 1 TPU)")
     print('核型与分工     : 4 Heavy + 4 Native；另有1 TPU，不计入UPU数量')
-    print(f"input num      : {performance['input_num']} (原始x，1 token × 32元素)")
+    print(f"input num      : {performance['input_num']} products (MHA Decode业务乘积)")
     net=performance['net_throughput']
-    print(f'net throughput : {net:.4g} cyc/result (最终y业务写回平均间隔)'
+    print(f'net throughput : {net:.4g} cyc/product (最终y业务写回区间，按业务乘积归一化)'
           if net is not None else 'net throughput : N/A')
+    print(f'per-alu ii     : {net * 12:.4g} alu*cyc/product' if net is not None else 'per-alu ii     : N/A')
     end,delay=performance['e2e_end_cycle'],performance['e2e_delay']
     print('e2e start      : 0 (模型时钟原点，沿用业务可见周期口径)')
     print(f"e2e end        : {end if end is not None else 'N/A'} (最后y业务写回)")
     print(f"e2e delay      : {str(delay)+' cycles' if delay is not None else 'N/A'}")
     throughput=performance['e2e_throughput']
-    print(f'e2e throughput : {throughput:.4g} cyc/input (e2e delay / input num)'
+    print(f'e2e throughput : {throughput:.4g} cyc/product (e2e delay / products)'
           if throughput is not None else 'e2e throughput : N/A')
     print('\n=== SUMMARY ===')
     for field in ('bit_match','bit_mismatch','extra_beats','missing_beats','RESULT'):
@@ -1475,7 +1474,7 @@ def replay_program(source):
     source = re.sub(rb"(?ms)^    // BEGIN DELIVERED_INPUTS\n.*?^    // END DELIVERED_INPUTS\n",
                     b"", source)
     source = source.replace("//     2026-11-11 / ym+gpt-6-astra：装配加载交付原始输入；生成器仅由开发阶段显式调用。\n".encode("utf-8"), b"")
-    marker = b"// UASM_PREPARE: app/aihot/ah33_mha_decode/ah33_mha_decode_check.py\n"
+    marker = b"// UASM_PREPARE: app/aihot_fp32/ah33_mha_decode/ah33_mha_decode_check.py\n"
     return source.replace(marker, b"")
 
 
@@ -1484,7 +1483,7 @@ def replay_full(folder):
     folder=folder.expanduser().resolve()
     report=json.loads((folder/'report.json').read_text())
     ref=json.loads((folder/'reference.json').read_text())
-    if (replay_program((folder/'program.v').read_bytes())!=replay_program((HERE/CASE_V).read_bytes())
+    if (replay_program((folder/'program.v').read_bytes())!=replay_program((HERE/'ah33_mha_decode.v').read_bytes())
             or len(ref['x'])!=32 or len(ref['y'])!=32
             or report.get('mode') not in ('full','full_pipeline')):
         raise ValueError('存档的程序或规模与当前Decode正式入口不符')
@@ -1750,26 +1749,9 @@ def check_wo(folder,banks,ref,budget):
     return 0 if report["result"]=="PASS" else 1
 def formal_program():
     """读取正式汇编的公开参数和镜像长度，不生成或改写程序。"""
-    parameters={
-        'AH33_D_MODEL':32,'AH33_NUM_HEADS':2,'AH33_HEAD_DIM':16,
-        'AH33_KV_LEN':7,'AH33_KV_MAX':32,'AH33_PROJECTION_PERIOD':6,
-        'AH33_QK_START':819,'AH33_SCORE_BANK':15,'AH33_SCORE_OFFSET':0,
-        'AH33_UPU0_CP_WORDS':293,'AH33_UPU0_DP_WORDS':54,
-        'AH33_UPU1_CP_WORDS':458,'AH33_UPU1_DP_WORDS':31,
-        'AH33_UPU2_CP_WORDS':366,'AH33_UPU2_DP_WORDS':23,
-        'AH33_UPU3_CP_WORDS':180,'AH33_UPU3_DP_WORDS':16,
-        'AH33_MAX_FIRST_SCORE':914,'AH33_MONITOR_START':1282,
-        'AH33_POST_START':1280,'AH33_WO_W_PREFETCH':1641,
-        'AH33_WO_TPU_PREFILL':1642,'AH33_WO_A_READER':1665,
-        'AH33_WO_DESCRIPTOR':1678,'AH33_WO_FIRST_A':1709,
-        'AH33_DONE_ROUTE_START':2186,'AH33_POST_SETUP':38,
-    }
-    native=[645,637,636,639,128,95,100]
-    budget={'mode':'full','cp':[parameters[f'AH33_UPU{u}_CP_WORDS'] for u in range(4)],
-            'dp':[parameters[f'AH33_UPU{u}_DP_WORDS'] for u in range(4)],
-            'native':native,'formal_parameters':parameters}
-    return '',budget
-    source=''
+    if not (HERE/'ah33_mha_decode.v').is_file() and (HERE/'uasm_ref/out/formal_budget.json').is_file():
+        return '', json.loads((HERE/'uasm_ref/out/formal_budget.json').read_text(encoding='utf-8'))
+    source=(HERE/'ah33_mha_decode.v').read_text()
     parameters={name:int(value) for name,value in re.findall(
         r'localparam\s+integer\s+(AH33_\w+)\s*=\s*(\d+)\s*;',source)}
     names=('D_MODEL','NUM_HEADS','HEAD_DIM','KV_LEN','KV_MAX','PROJECTION_PERIOD')
@@ -1789,7 +1771,7 @@ def formal_program():
 def run(mode,scenario,projection_period=6):
     assert sys.platform=="linux" and sys.executable=="/usr/bin/python3"
     stamp=datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y%m%d-%H%M%S-%f")
-    folder=_scratch(stamp+"-"+mode+"-"+scenario)
+    folder=ROOT/"run/compiler-ai/aihot/ah33_mha_decode"/(stamp+"-"+mode+"-"+scenario)
     folder.mkdir(parents=True);print("RUN_DIR:",folder,flush=True)
     if mode=='full':
         source,budget=formal_program()
@@ -1813,7 +1795,7 @@ def run(mode,scenario,projection_period=6):
         write(work/"wrapper.v",wrapper)
         execute(["iverilog","-g2012","-DAH33_EXTERNAL_INPUTS","-I",ROOT,"-o",work/"uasm.vvp",work/"wrapper.v"],work,folder/"assemble.log")
         execute(["vvp",work/"uasm.vvp"],work,folder/"uasm.log")
-        for bb in range(16):prog_hex.put(work, "udm", banks[bb], upt=0, index=bb)
+        for bb in range(16):write(work/f"run/in/udm_mb{bb}_init.hex","".join(f"{v:08x}\n" for v in banks[bb]))
         shutil.copytree(work/"run/in",folder/"run/in")
         write(folder/"observer.c",OBSERVER_SOURCE)
         execute(["gcc","-std=c11","-O2","-Wall","-Wextra","-Werror","-Wno-misleading-indentation","-shared","-fPIC",
@@ -1880,8 +1862,8 @@ def render_public_inputs(case, scenario, banks, external_macro):
 
 def prepare_public(assembly_root, scenario):
     """开发阶段为所选场景生成自包含 .v。"""
-    target = assembly_root.resolve() / "app/aihot" / "ah33_mha_decode" / CASE_V
-    before, after = public_program_parts((HERE / CASE_V).read_text(encoding="utf-8"))
+    target = assembly_root.resolve() / "app/aihot_fp32" / HERE.name / f"{HERE.name}.v"
+    before, after = public_program_parts((HERE / f"{HERE.name}.v").read_text(encoding="utf-8"))
     block = render_public_inputs(HERE.name, scenario, fixture(scenario), "AH33_EXTERNAL_INPUTS")
     write(target, before + block + after)
 
@@ -1897,24 +1879,16 @@ def public_artifacts():
             or re.search(r"%Error|FATAL|Assertion failed|readmem.*not found|Reached max sim time",
                          console, re.I)):
         raise ValueError("公共模型没有正常完成，或输入装载失败")
-    if not (re.search(r"^\+ .*\.(?:vrl|vvp)\s*$", console, re.M)
-            or re.search(r"^\./.*\.(?:vrl|vvp)\s*$", console, re.M)):
-        raise ValueError("本次日志没有公共 .vrl/.vvp 执行记录")
-    case_ok = re.search(r"^-case\s*:\s*" + re.escape(HERE.name) + r"(?:_fp32)?\s*$", console, re.M)
-    case_ok = case_ok or re.search(r"^-case\s*:\s*ah33[_-]mha_decode(?:_fp32)?\s*$", console, re.M)
-    if not case_ok and not os.environ.get("PUT_CASE_LOG"):
+    if not re.search(r"^(?:\+ )?.*\.vrl\s*$", console, re.M):
+        raise ValueError("本次日志没有公共 .vrl 执行记录")
+    if not re.search(r"^-case\s*:\s*" + re.escape(HERE.name) + r"(?:_fp32)?\s*$", console, re.M):
         raise ValueError("公共仿真日志对应其他用例")
-    inputs_path = public_root / f"run/in/{HERE.name}_inputs.json"
-    if not inputs_path.is_file():
-        inputs_path = public_root / "run/in/ah33_mha_decode_inputs.json"
-    if inputs_path.is_file():
-        metadata = json.loads(inputs_path.read_text(encoding="utf-8"))
-        if metadata.get("case") not in (HERE.name, "ah33_mha_decode"):
-            raise ValueError("公共输入与用例不匹配")
-    else:
-        metadata = {"case": HERE.name, "scenario": "release-vvp"}
+    _ckey = HERE.name.replace("aih", "ah", 1)
+    metadata = json.loads((public_root / f"run/in/{_ckey}_inputs.json").read_text())
+    if metadata["case"] not in (HERE.name, _ckey):
+        raise ValueError("公共输入与用例不匹配")
     stamp = datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y%m%d-%H%M%S-%f")
-    folder = _scratch(stamp + "-public-" + metadata["scenario"])
+    folder = ROOT / "run/compiler-ai/aihot" / HERE.name / (stamp + "-public-" + metadata["scenario"])
     folder.mkdir(parents=True)
     shutil.copytree(public_root / "run/in", folder / "run/in")
     (folder / "run/out").mkdir()
@@ -1923,16 +1897,16 @@ def public_artifacts():
         for path in (public_root / "run/out").glob(pattern):
             shutil.copy2(path, folder / "run/out" / path.name)
     shutil.copy2(log, folder / "simulation.log")
-    for name in (CASE_C, Path(__file__).name):
-        shutil.copy2(HERE / name, folder / name)
+    for name in (HERE.name + ".v", HERE.name + ".c", HERE.name + "_check.py"):
+        if (HERE / name).is_file():
+            shutil.copy2(HERE / name, folder / name)
     banks = []
     for bank in range(16):
-        words = prog_hex.words(folder, "udm", upt=0, index=bank)
-        if len(words) != 1024:
+        words = (folder / f"run/in/udm_mb{bank}_init.hex").read_text().split()
+        if len(words) != 1024 or any(re.search("[xz]", value, re.I) for value in words):
             raise ValueError(f"bank{bank} 原始输入不完整")
-        banks.append([int(value) for value in words])
-    hits = re.findall(r"^\+ (.*\.(?:vrl|vvp))\s*$", console, re.M) or re.findall(r"^(\./.*\.(?:vrl|vvp))\s*$", console, re.M)
-    model = Path(hits[-1])
+        banks.append([int(value, 16) for value in words])
+    model = Path(re.findall(r"^(?:\+ )?(.*\.vrl)\s*$", console, re.M)[-1])
     if not model.is_absolute():
         model = public_root / model
     metadata.update({"entry": "run_all.py -sim", "public_root": str(public_root),

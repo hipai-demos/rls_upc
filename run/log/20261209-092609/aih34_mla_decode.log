@@ -1,0 +1,64 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih34_mla_decode
+
+@ 2. compiling sw 
+cp ./app/aih34_mla_decode/aih34_mla_decode.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+ensure_uasm_side: no side files in this release for aih34_mla_decode
+./app/aih34_mla_decode/ah34_mla_decode_check.py
+CHECK: ah34_mla_decode_fp32
+root           : <rls_upc>
+shape          : B=4, KV_max=32, kv_len=31, 有效槽/请求=32
+reference      : 部署参考逐位核对 Y 与新增 KV，标准 FP32 C 统计最大绝对误差
+标准 FP32 C 对照，Y 256 字，最大绝对误差 0.00657413993
+标准 FP32 C 对照，c_kv 64 字，最大绝对误差 5.7220459e-06
+标准 FP32 C 对照，k_r 32 字，最大绝对误差 0
+
+=== PERFORMANCE (ah34_mla_decode_fp32) ===
+dtype          : mixed
+core           : Mixed/UPT0-3
+alu count      : 48 (16 Heavy + 16 Medm; 32 UPU cores; 4 TPU)
+input num      : 61440 products (投影 40960 + QK/PV 20480)
+request num    : 4
+result cycles  : 9030..9093 (Y 提交)
+net throughput : 0.001025 cyc/product (首末 Y 提交间隔 / 业务乘积)
+per-alu ii     : 0.04922 alu*cyc/product
+e2e start      : cyc=0 (首条 UCTL 指令)
+e2e end        : cyc=9093 (末笔 Y 写入物理 Bank)
+e2e delay      : 9093 cycles
+e2e throughput : 0.148 cyc/product
+e2e per request: 2273.25 cyc/request
+
+=== SUMMARY ===
+bit_match     : 256
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+UDM readback  : 256/256 (Y)
+KV writeback  : 96/96
+KV readback   : 96/96
+protection    : PASS
+UDM/MRD/SHMEM : 0/0/0 conflicts
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 52.7s  ; 5-check result: 2.2s  total: 55.0s
+check result: PASS
+

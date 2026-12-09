@@ -1,0 +1,75 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: l1_branch2
+
+@ 2. compiling sw 
+cp ./app/l1_branch2/l1_branch2.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/l1_branch2/ref_out.hex ./run/out/ref_out.hex
+./app/l1_branch2/l1_branch2_check.py
+C reference    : <rls_upc>/app/l1_branch2/l1_branch2.c (本次原始输入，直接调用原C)
+=== Heavy / UPT0 ===
+比较范围：32项独立C有效输出及返回Q；全部逐输入更新、范围、配对、接受另查
+bit_match     : 33
+bit_mismatch  : 0
+CHANNEL_RESULT: PASS
+=== PERFORMANCE (Heavy / UPT0) ===
+dtype          : uint32
+alu count      : 3 (3 Heavy + 0 Medm; 3 UPU cores)
+核型数量       : Heavy=3, Medm=0
+核心反馈落点   : Heavy UPU0：p0供数与k分类；Heavy UPU1：G0 count/G3 MB1地址双反馈与Q返回；Heavy UPU2：G1 LOR+G3 MAC无分支写MB2
+input num      : 16
+e2e start      : 0 (本UPT UCTL首条指令日志)
+e2e end        : 81 (末合法写请求及Q接受拍+1)
+e2e delay      : 81 cycles (日志请求观察边界)
+e2e throughput : 5.0625 cyc/input
+net throughput : 1 cyc/update
+per-alu ii     : 3 alu*cyc/update
+Q=32; UCTL WS_SIMEND=4307; 可见静默=4238拍
+
+C reference    : <rls_upc>/app/l1_branch2/l1_branch2.c (本次原始输入，直接调用原C)
+=== Medm / UPT1 ===
+比较范围：32项独立C有效输出及返回Q；全部逐输入更新、范围、配对、接受另查
+bit_match     : 33
+bit_mismatch  : 0
+CHANNEL_RESULT: PASS
+=== PERFORMANCE (Medm / UPT1) ===
+dtype          : uint32
+alu count      : 9 (1 Heavy + 4 Medm; 5 UPU cores)
+核型数量       : Heavy=1, Medm=4
+核心反馈落点   : Medm UPU5 lane0：count MAC反馈；Medm UPU6/7 lane0：组地址ADD反馈
+input num      : 16
+e2e start      : 0 (本UPT UCTL首条指令日志)
+e2e end        : 81 (末合法写请求及Q接受拍+1)
+e2e delay      : 81 cycles (日志请求观察边界)
+e2e throughput : 5.0625 cyc/input
+net throughput : 1 cyc/update
+per-alu ii     : 9 alu*cyc/update
+Q=32; UCTL WS_SIMEND=4307; 可见静默=4238拍
+
+=== SUMMARY ===
+bit_match     : 66
+bit_mismatch  : 0
+RESULT: PASS
+case artifacts : <rls_upc>/run/compiler-ai/l1/l1_branch2/20261209-092639-995805
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 21.5s  ; 5-check result: 0.9s  total: 22.5s
+check result: PASS
+

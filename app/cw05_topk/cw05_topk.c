@@ -1,28 +1,41 @@
-#include "cw_int.h"
+/* ============================================================================
+ * File: cw05_topk.c
+ * Description:
+ *     Signed int32 top-k largest selection.
+ *     method == 0: multipass scan (ties keep smaller index).
+ *     method != 0: min-heap selection (descending output).
+ *     n <= 0 or k <= 0 writes nothing. k > n is clamped to n.
+ * Revision:
+ *     r0p0: Integer reference. 2026/10/04
+ *     r0p1: Standalone clean C with negative/extreme/tie selftest. 2026/11/26
+ * ============================================================================ */
 
-/* int32 top-k. method 0 = multipass, method 1 = min-heap.
- * Empty input or k<=0 writes nothing. Caller owns idx_out and val_out.
- */
+#include <limits.h>
+#include <stdint.h>
+#include <stdlib.h>
 
 static void topk_multipass(const int32_t *x, int32_t n, int32_t k,
                            int32_t *idx_out, int32_t *val_out)
 {
     int32_t i, t;
     uint8_t *used = (uint8_t *)calloc((size_t)n, 1);
-
-    for (t = 0; t < k; t++) {
+    if (!used) {
+        return;
+    }
+    for (t = 0; t < k; ++t) {
         int32_t best = -1;
-        int32_t best_v = (int32_t)(-2147483647 - 1);
+        int32_t best_v = INT32_MIN;
         int32_t have = 0;
-        for (i = 0; i < n; i++) {
+        for (i = 0; i < n; ++i) {
             if (!used[i] && (!have || x[i] > best_v)) {
                 best_v = x[i];
                 best = i;
                 have = 1;
             }
         }
-        if (best < 0)
+        if (best < 0) {
             break;
+        }
         used[best] = 1;
         idx_out[t] = best;
         val_out[t] = best_v;
@@ -59,25 +72,28 @@ static void topk_heapsort(const int32_t *x, int32_t n, int32_t k,
     int32_t *hi = (int32_t *)malloc((size_t)k * sizeof(int32_t));
     int32_t hn = 0;
 
-    for (i = 0; i < n; i++) {
+    if (!hv || !hi) {
+        free(hv);
+        free(hi);
+        return;
+    }
+    for (i = 0; i < n; ++i) {
         if (hn < k) {
-            hv[hn] = x[i];
-            hi[hn] = i;
-            {
-                int32_t c = hn++;
-                while (c > 0) {
-                    int32_t p = (c - 1) / 2;
-                    if (hv[p] <= hv[c]) break;
-                    {
-                        int32_t tv = hv[p];
-                        int32_t ti = hi[p];
-                        hv[p] = hv[c];
-                        hi[p] = hi[c];
-                        hv[c] = tv;
-                        hi[c] = ti;
-                    }
-                    c = p;
+            int32_t c = hn++;
+            hv[c] = x[i];
+            hi[c] = i;
+            while (c > 0) {
+                int32_t p = (c - 1) / 2;
+                if (hv[p] <= hv[c]) break;
+                {
+                    int32_t tv = hv[p];
+                    int32_t ti = hi[p];
+                    hv[p] = hv[c];
+                    hi[p] = hi[c];
+                    hv[c] = tv;
+                    hi[c] = ti;
                 }
+                c = p;
             }
         } else if (x[i] > hv[0]) {
             hv[0] = x[i];
@@ -104,33 +120,33 @@ void topk(const int32_t *x, int32_t n, int32_t k, int32_t method,
 {
     if (k > n) k = n;
     if (k <= 0 || n <= 0) return;
-    if (method == 0)
+    if (method == 0) {
         topk_multipass(x, n, k, idx_out, val_out);
-    else
+    } else {
         topk_heapsort(x, n, k, idx_out, val_out);
+    }
 }
 
-/* ---- freestanding selftest (rdcycle latency) ---- */
+#if !defined(CASE_NO_MAIN) && !defined(L1_REFERENCE_ONLY)
 #include <stdio.h>
-#include <stdint.h>
-#include <string.h>
-#include "perf_monitor.h"
 
 int main(void)
 {
-    int32_t x[5] = {1, 5, 3, 4, 2};
-    int32_t idx[2], val[2], idx2[2], val2[2];
-    uint64_t t0, t1;
+    const int32_t x[10] = {-10, 5, INT32_MIN, 12, 5, 0, INT32_MAX, -3, 12, 8};
+    int32_t idx0[4], val0[4], idx1[4], val1[4];
+    const int32_t exp_v[4] = {INT32_MAX, 12, 12, 8};
+    const int32_t exp_i0[4] = {6, 3, 8, 9};
+    int i;
     int fail = 0;
 
-    t0 = perf_monitor_start();
-    topk(x, 5, 2, 0, idx, val);
-    topk(x, 5, 2, 1, idx2, val2);
-    t1 = perf_monitor_end();
-    if (!(idx[0] == 1 && val[0] == 5 && idx[1] == 3 && val[1] == 4
-          && idx2[0] == 1 && val2[0] == 5 && idx2[1] == 3 && val2[1] == 4))
-        fail = 1;
-    printf("LAT topk cycles=%u\n", (unsigned)(t1 - t0));
-    printf(fail ? "topk: FAIL\n" : "topk: PASS\n");
+    topk(x, 10, 4, 0, idx0, val0);
+    topk(x, 10, 4, 1, idx1, val1);
+    for (i = 0; i < 4; ++i) {
+        if (val0[i] != exp_v[i] || idx0[i] != exp_i0[i]) fail = 1;
+        if (val1[i] != exp_v[i] || x[idx1[i]] != val1[i]) fail = 1;
+    }
+
+    printf("topk(int32, multipass+heap): %s\n", fail ? "FAIL" : "PASS");
     return fail;
 }
+#endif

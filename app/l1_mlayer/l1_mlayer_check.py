@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 # Revision: 2026/11/05，独立C参考定义L1_REFERENCE_ONLY，隔离CPU自测入口。Codex。
 """l1_mlayer：参数化uint32矩阵乘，完整输入II=1、独立C与配对写请求验收。
+Revision r0p13：Medm/UPT1 更新为 2 Medm (M4/M5，4 ALU，窗口周期 K+5)。Codex，2026/12/02。
+Revision r0p12：Heavy/UPT0 更新为 2 Heavy (H0/H1，2 ALU，II=1，ALU II=2.00)。Codex，2026/12/02。
+Revision r0p11：性能段输出本实现的 uint32 主精度。Codex，2026/11/30。
 Revision r0p10：K>=16，连续前缀和边界差分，包含全部跨窗输入及Medm连续MAC流。Codex，2026/11/03。
 Revision r0p9：M/K/N可配（K>=6），输入II从配对接受日志统计，结果间隔另列。Codex，2026/11/03。
 Revision r0p8：无VCD验收恢复UPT0必需目的端日志；缺失立即失败。Codex，2026/10/28。
@@ -37,12 +40,12 @@ from zoneinfo import ZoneInfo
 SOURCE=Path(__file__).resolve().parent
 REPO=SOURCE.parents[2]
 CHANNELS=(
-    dict(name="Heavy / UPT0",prefix="",upus=(0,1,2,3,4),address=(2,4),seed=(6,8),
-         result=(7,1),returned=(20,24),
-         routes={0:20,1:24,3:6,5:8,26:2,38:4,48:7,49:1},required_outputs=(0,1,48,49)),
-    dict(name="Medm / UPT1",prefix="upt1_",upus=(4,5,6,7),address=(8,9),seed=(10,11),
-         result=(14,15),returned=(20,24),
-         routes={8:10,9:11,12:20,13:24,14:13,26:8,38:9,48:14,49:15},required_outputs=()),
+    dict(name="Heavy / UPT0",prefix="",upus=(0,1),address=(2,3),seed=(),
+         result=(0,1),returned=(20,24),window_gap=0,
+         routes={0:20,1:24,26:2,38:3,48:0,49:1},required_outputs=(0,1,48,49)),
+    dict(name="Medm / UPT1",prefix="upt1_",upus=(4,5),address=(8,9),seed=(),
+         result=(10,11),returned=(20,24),window_gap=5,
+         routes={10:20,11:24,26:8,38:9,48:10,49:11},required_outputs=()),
 )
 def require(ok,message):
     if not ok: raise ValueError(message)
@@ -185,29 +188,21 @@ def check_channel(root,channel,m,k,n,a,b,expected):
     same(expected,[v for _,v in data],f"{prefix}独立C完整结果")
     same([(cycle,0x04040000+index) for index,(cycle,_) in enumerate(data)],
          addresses,f"{prefix}同拍C写地址/数据")
-    period=k
+    gap=channel["window_gap"]
+    period=k+gap
     require(all(right[0]-left[0]==period for left,right in zip(data,data[1:])),
-            f"{prefix}未保持K={period}拍结果间隔")
+            f"{prefix}未保持周期={period}拍结果间隔")
     # 一项输入是同一归约项的A/B操作数对；两路必须同拍且完整接受。
     input_cycles=[cycle for cycle,_ in active[channel["returned"][0]]]
     same(input_cycles,[cycle for cycle,_ in active[channel["returned"][1]]],
          f"{prefix}A/B输入同拍配对")
     input_gaps=[right-left for left,right in zip(input_cycles,input_cycles[1:])]
-    same([1]*(count*k-1),input_gaps,
-         f"{prefix}完整输入流未保持II=1")
+    expected_gaps=[1+gap if (idx+1)%k==0 else 1 for idx in range(count*k-1)]
+    same(expected_gaps,input_gaps,
+         f"{prefix}完整输入流间隔不匹配(gap={gap})")
     input_ii=(input_cycles[-1]-input_cycles[0])/(len(input_cycles)-1)
-    same(expected,words(SOURCE/"ref_out.hex"),f"{prefix}ref_out.hex")
+    reference=out/f"{prefix}ref_out.hex";same(expected,words(reference),f"{prefix}生成参考")
     used=set(channel["address"]+channel["returned"]+channel["seed"]+channel["result"])
-    if prefix:
-        partials=[0,0,0];prefix_values=[]
-        for index,(left,right) in enumerate(zip(*expected_inputs)):
-            lane=index%3;partials[lane]=(partials[lane]+left*right)&0xffffffff
-            prefix_values.append(partials[lane])
-        same(prefix_values,[v for _,v in active[13]],"Medm连续MAC前缀")
-        require(all(b[0]-a[0]==1 for a,b in zip(active[13],active[13][1:])),"Medm连续MAC流有空拍")
-        require([cycle for cycle,_ in data]==[cycle+11 for cycle,_ in active[13][k-1::k]],
-                "Medm边界前缀至C写对的发布相位错误")
-        used.add(13)
     for port in set(active)-used:require(not active[port],f"{prefix}DI{port}出现额外有效项")
     require(min(tails)>=finish and data[-1][0]<finish and min(tails)-data[-1][0]>=32,
             f"{prefix}末写请求未完成或尾部观察不足")
@@ -222,7 +217,12 @@ def check_channel(root,channel,m,k,n,a,b,expected):
                 f"{prefix}UPU{unit}未进入本次终态")
         cp_counts.append(terminal+1)
     delay=data[-1][0]-start+1
+    heavy_n = sum(1 for u in channel["upus"] if 0 <= u < 4)
+    medm_n = sum(1 for u in channel["upus"] if 4 <= u < 8)
+    alu_n = heavy_n + 2 * medm_n
     return dict(name=channel["name"],pass_=True,upu_count=len(channel["upus"]),
+                heavy_count=heavy_n,medm_count=medm_n,alu_count=alu_n,
+                per_alu_ii=(input_ii*alu_n if input_ii is not None and alu_n>0 else None),
                 bit_match=count,bit_mismatch=0,input_num=count*k,
                 e2e_delay=delay,e2e_throughput=delay/(count*k),
                 net_throughput=input_ii,net_throughput_unit="cyc/input",
@@ -327,7 +327,6 @@ def verify_bank_writes(root, expected, mac_count):
     return [('INFO', f'MB8实际写入 {len(writes)}/{len(wanted)}，其它15个bank无写；末写cyc={last_cycle}；MUL接受/完成{mul_starts}/{mul_dones}，终态FIFO空且算子退休')], last_cycle
 
 def save_public_artifacts(root, with_vcd=False):
-    return
     if root!=REPO:return
     stamp=datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y%m%d-%H%M%S-%f")
     target=root/"run/compiler-ai/l1/l1_mlayer"/(stamp+"-public")
@@ -351,11 +350,8 @@ def main():
     atexit.register(save_public_artifacts,root,args.vcd_diagnostics)
     out=root/"run/out";rows=[]
     try:
-        _shape_names=("l1_mlayer_shape.txt","upt1_l1_mlayer_shape.txt")
-        if all((out/name).is_file() for name in _shape_names):
-            shapes=[tuple(map(int,(out/name).read_text().split())) for name in _shape_names]
-        else:
-            shapes=[(8,16,16),(8,16,16)]
+        shapes=[tuple(map(int,(out/name).read_text().split())) for name in
+                ("l1_mlayer_shape.txt","upt1_l1_mlayer_shape.txt")]
         require(shapes[0]==shapes[1] and len(shapes[0])==3,"两套矩阵形状不一致")
         m,k,n=shapes[0];require(m>0 and k>=16 and n>0 and max(m*k,k*n,m*n)<=1024,"形状超出当前驻留域")
         a,b=[words(root/f"run/in/udm_mb{bank}_init.hex") for bank in (0,4)]
@@ -367,12 +363,13 @@ def main():
         console=sim.read_text()
         require(">> Simulation End" in console and not re.search(r"%Error|FATAL|readmem.*not found",console,re.I),
                 "模型未正常结束或输入装载出错")
-        expected=words(SOURCE/"ref_out.hex")
-        require(len(expected)==m*n,"ref_out.hex length")
+        expected=c_reference(root,m,k,n,a,b)
         for channel in CHANNELS:
             try: row=check_channel(root,channel,m,k,n,a,b,expected)
             except (OSError,ValueError,IndexError) as error:
-                row=dict(name=channel["name"],pass_=False,upu_count=len(channel["upus"]),error=str(error))
+                hn=sum(1 for u in channel["upus"] if 0<=u<4);mn=sum(1 for u in channel["upus"] if 4<=u<8)
+                row=dict(name=channel["name"],pass_=False,upu_count=len(channel["upus"]),
+                         heavy_count=hn,medm_count=mn,alu_count=hn+2*mn,error=str(error))
             rows.append(row)
         require(all(row["pass_"] for row in rows),"至少一套实现未通过完整业务检查")
         require(rows[0]["finish_cycle"]==rows[1]["finish_cycle"],"两套UCTL结束观察不同")
@@ -385,12 +382,14 @@ def main():
     for row in rows:
         print(f"=== {row['name']} ===")
         if row.get("error"):print("ERROR: "+row["error"])
-        print("RESULT: "+("PASS" if row["pass_"] else "FAIL"))
+        print("CHANNEL_RESULT: "+("PASS" if row["pass_"] else "FAIL"))
         print(f"=== PERFORMANCE ({row['name']}) ===")
-        print(f"upu count      : {row['upu_count']}")
+        print("dtype          : uint32")
+        print(f"alu count      : {row['alu_count']} ({row['heavy_count']} Heavy + {row['medm_count']} Medm; {row['upu_count']} UPU cores)")
         for label,key,unit in (("input num","input_num",""),("e2e delay","e2e_delay"," cycles"),
                                ("e2e throughput","e2e_throughput"," cyc/input"),
                                ("net throughput","net_throughput"," cyc/input"),
+                               ("per-alu ii","per_alu_ii"," alu*cyc/input"),
                                ("output interval","output_interval"," cyc/output")):
             value=row.get(key);print(f"{label:15}: "+("N/A" if value is None else f"{value:.10g}"+unit))
         if row["pass_"]:

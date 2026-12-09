@@ -1,0 +1,52 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: ts109_s341
+
+@ 2. compiling sw 
+cp ./app/ts109_s341/ts109_s341.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp uasm_ref ts109_s341_parameters.txt
+./app/ts109_s341/ts109_s341_check.py
+ts109_s341 检查报告
+root           : <rls_upc>
+运行身份       : 公共流程本次产物（PUT_CASE_LOG=<rls_upc>/run/out/run_sim.log）
+
+=== PERFORMANCE (Heavy / UPT0) ===
+core           : Heavy
+dtype          : fp32
+alu count      : 3 (3 Heavy + 0 Medm; 3 UPU cores)
+input num      : 160 (本例原始输入工作量分母)
+net throughput : 1 cyc/input
+per-alu ii     : 3 alu*cyc/input
+e2e start      : 0 (本UPT UCTL首条指令周期)
+e2e end        : 201 (末笔业务写MWA/MWD握手完成周期)
+e2e delay      : 201 cycles
+e2e throughput : 1.256 cyc/input (e2e delay / input num)
+
+=== SUMMARY ===
+bit_match      : 160
+bit_mismatch   : 0
+extra_beats    : 0
+missing_beats  : 0
+RESULT         : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 1.4s  ; 5-check result: 0.4s  total: 1.8s
+check result: PASS
+

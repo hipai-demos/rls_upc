@@ -1,15 +1,28 @@
-#include "cw_int.h"
+/* ============================================================================
+ * File: cw25_rleEncode.c
+ * Description:
+ *     1D run-length encoder in int32. Output layout: [value, count, ...].
+ *     Each run length is capped at 255. Returns number of emitted pairs.
+ * Revision:
+ *     r0p0: Integer reference. 2026/10/04
+ *     r0p1: Standalone clean C with long-run (>255) & empty selftest. 2026/11/26
+ * ============================================================================ */
 
-/* Run-length encode. out is [value, count, ...]. count stops at 255.
- * Returns the number of pairs.
- */
+#include <stdint.h>
+
 int32_t rleEncode(const int32_t *in, int32_t n, int32_t *out)
 {
-    int32_t i = 0, p = 0;
+    int32_t i = 0;
+    int32_t p = 0;
+    if (n <= 0) {
+        return 0;
+    }
     while (i < n) {
         int32_t v = in[i];
         int32_t c = 1;
-        while (i + c < n && in[i + c] == v && c < 255) c++;
+        while (i + c < n && in[i + c] == v && c < 255) {
+            c++;
+        }
         out[p++] = v;
         out[p++] = c;
         i += c;
@@ -17,26 +30,33 @@ int32_t rleEncode(const int32_t *in, int32_t n, int32_t *out)
     return p / 2;
 }
 
-/* ---- freestanding selftest (rdcycle latency) ---- */
+#if !defined(CASE_NO_MAIN) && !defined(L1_REFERENCE_ONLY)
 #include <stdio.h>
-#include <stdint.h>
-#include <string.h>
-#include "perf_monitor.h"
 
 int main(void)
 {
-    int32_t in[5] = {1, 1, 1, 2, 2};
-    int32_t enc[8];
-    int32_t pairs;
-    uint64_t t0, t1;
+    const int32_t in[8] = {-5, -5, -5, 0, 7, 7, -5, -5};
+    const int32_t exp[8] = {-5, 3, 0, 1, 7, 2, -5, 2};
+    int32_t out[16];
+    int32_t big[260];
+    int32_t pairs, i;
     int fail = 0;
 
-    t0 = perf_monitor_start();
-    pairs = rleEncode(in, 5, enc);
-    t1 = perf_monitor_end();
-    if (!(pairs == 2 && enc[0] == 1 && enc[1] == 3 && enc[2] == 2 && enc[3] == 2))
+    pairs = rleEncode(in, 8, out);
+    if (pairs != 4) fail = 1;
+    for (i = 0; i < 8; ++i) {
+        if (out[i] != exp[i]) fail = 1;
+    }
+
+    /* Run longer than 255 must split into 255 + 5. */
+    for (i = 0; i < 260; ++i) big[i] = 42;
+    pairs = rleEncode(big, 260, out);
+    if (!(pairs == 2 && out[0] == 42 && out[1] == 255 && out[2] == 42 && out[3] == 5)) {
         fail = 1;
-    printf("LAT rleEncode cycles=%u\n", (unsigned)(t1 - t0));
-    printf(fail ? "rleEncode: FAIL\n" : "rleEncode: PASS\n");
+    }
+    if (rleEncode(in, 0, out) != 0) fail = 1;
+
+    printf("rleEncode(int32, 3 cases): %s\n", fail ? "FAIL" : "PASS");
     return fail;
 }
+#endif

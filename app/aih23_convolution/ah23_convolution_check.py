@@ -8,6 +8,8 @@
 """
 from __future__ import annotations
 import prog_hex
+from release_bitmatch import checker_report_path
+from release_bitmatch import load_commits as beats
 
 import atexit
 import argparse
@@ -121,8 +123,10 @@ def new_work(label):
 
 
 def snapshot_sources(work):
-    for name in [f"{CASE}.c", f"{CASE}_cmodel.c", f"{CASE}_check.py"]:
-        shutil.copy2(CASE_DIR / name, work / name)
+    for name in [f"{CASE}.v", f"{CASE}.c", f"{CASE}_cmodel.c", f"{CASE}_check.py"]:
+        src = CASE_DIR / name
+        if src.is_file():
+            shutil.copy2(src, work / name)
 
 
 def reference(model, work, shape, a, b):
@@ -153,21 +157,6 @@ def reference(model, work, shape, a, b):
     expected, standard = list(expected), list(standard)
     write_hex(work / "run/out/cmodel.hex", expected); write_hex(work / "run/out/standard.hex", standard)
     return expected, standard
-
-
-def beats(path):
-    rows = []; previous = -1
-    for line in Path(path).read_text(encoding="utf-8").splitlines():
-        if not line or line.startswith("#"): continue
-        parts = line.split()
-        if len(parts) != 4: raise ValueError(f"日志格式错误：{path}: {line}")
-        cycle, valid, data, ready = parts; cycle = int(cycle)
-        if cycle <= previous: raise ValueError(f"日志周期重复或逆序：{path}")
-        previous = cycle
-        if valid == "1":
-            if ready != "1": raise ValueError(f"连续ready验收出现未接受有效拍：{path}: {cycle}")
-            rows.append((cycle, int(data, 16)))
-    return rows
 
 
 def read_inputs(work):
@@ -380,7 +369,7 @@ def save_result(work, shape, info, result, expected, standard, publish=False):
         text += f"{i}\t{cycle}\t{value:08x}\t{word:08x}\t{standard[i]:08x}\t{word == value}\n" if actual else f"{i}\tMISSING\t{value:08x}\tMISSING\t{standard[i]:08x}\tFalse\n"
     (work / "bitmatch.txt").write_text(text, encoding="utf-8")
     (work / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    if publish: (CASE_DIR / "bitmatch.txt").write_text(text, encoding="utf-8")
+    if publish: checker_report_path(CASE_DIR / "bitmatch.txt").write_text(text, encoding="utf-8")
 
 
 def prepare(work, shape, distribution, seed):

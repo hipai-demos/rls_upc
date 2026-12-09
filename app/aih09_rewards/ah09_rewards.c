@@ -1,109 +1,40 @@
-#include <stdint.h>
+/* rewards — GRPO 组内 (x-mean)/std。算法同 benchmark aihot/cpu/rewards.c。 */
+#include <math.h>
 #include <stdio.h>
 
-/* 整数组标准化。均值和方差用移位、与、或拼商，向 0 截断。
- * ALU_DIV 齐了再改回。inv_shift = floor(log2(var)) >> 1，var<=1 时为 0。
- * y = (x-mean) 算术右移 inv_shift。
- */
-static uint64_t udiv_sl(uint64_t n, uint64_t d)
-{
-    uint64_t q = 0;
-    uint64_t r = 0;
-    int i;
-
-    if (d == 0)
-        return 0;
-    for (i = 63; i >= 0; i--) {
-        r = (r << 1) | ((n >> i) & 1ull);
-        if (r >= d) {
-            r = r - d;
-            q = q | (1ull << i);
-        }
-    }
-    return q;
+void rewards_fp32(const float* scores, float* rewards, int g, float eps) {
+  int i;
+  float mean = 0.f, var = 0.f, inv_std;
+  /* 迭代间有依赖：第 i 次的 mean -> 第 i+1 次加法。 */
+  for (i = 0; i < g; ++i) {
+    mean += scores[i];
+  }
+  /* 求和循环完成 -> mean -> 方差循环。 */
+  mean /= (float)g;
+  /* 迭代间有依赖：第 i 次的 var -> 第 i+1 次加法；各次只读最终 mean。 */
+  for (i = 0; i < g; ++i) {
+    float d = scores[i] - mean;
+    var += d * d;
+  }
+  /* 方差循环完成 -> inv_std -> 输出循环。 */
+  inv_std = 1.f / sqrtf(var / (float)g + eps);
+  /* 迭代间无依赖（rewards 不覆盖后续输入）：只读 mean/inv_std，写各自的 rewards[i]。 */
+  for (i = 0; i < g; ++i) {
+    rewards[i] = (scores[i] - mean) * inv_std;
+  }
 }
 
-static int64_t div0_sl(int64_t n, int64_t d)
-{
-    int neg = 0;
-    uint64_t un, ud, q;
-
-    if (d == 0)
-        return 0;
-    if (n < 0) {
-        neg ^= 1;
-        un = (uint64_t)(~n) + 1ull;
-    } else {
-        un = (uint64_t)n;
-    }
-    if (d < 0) {
-        neg ^= 1;
-        ud = (uint64_t)(~d) + 1ull;
-    } else {
-        ud = (uint64_t)d;
-    }
-    q = udiv_sl(un, ud);
-    if (!neg)
-        return (int64_t)q;
-    return (int64_t)(~q + 1ull);
+/* 修订 2026-11-02：统一FP32入口；main只准备数据并调用，独立验证不混入算子。 */
+#ifndef AIHOT_NO_MAIN
+int main(void) {
+  const int group_size = 64;
+  const float eps = 1e-8f;
+  float scores[group_size], rewards[group_size];
+  for (int i = 0; i < group_size; ++i) {
+    scores[i] = (float)(i % 17 - 8) * 0.125f;
+  }
+  rewards_fp32(scores, rewards, group_size, eps);
+  printf("rewards_fp32: group_size=%d, rewards[0]=%.9g\n", group_size, rewards[0]);
+  return 0;
 }
-
-void rewards_i(const int32_t *scores, int32_t *rewards, int g)
-{
-    int i, shift;
-    int32_t mean, var;
-    int64_t sum = 0, vsum = 0;
-    uint32_t v;
-    for (i = 0; i < g; i++)
-        sum += scores[i];
-    mean = (int32_t)div0_sl(sum, g);
-    for (i = 0; i < g; i++) {
-        int64_t d = (int64_t)scores[i] - mean;
-        vsum += d * d;
-    }
-    var = (int32_t)div0_sl(vsum, g);
-    shift = 0;
-    if (var > 1) {
-        v = (uint32_t)var;
-        while (v > 1) {
-            v >>= 1;
-            shift++;
-        }
-        shift >>= 1;
-    }
-    for (i = 0; i < g; i++) {
-        int32_t d = scores[i] - mean;
-        if (shift)
-            d >>= shift;
-        rewards[i] = d;
-    }
-}
-
-int main(void)
-{
-    int32_t s[2] = {1, 3};
-    int32_t r[2];
-    rewards_i(s, r, 2);
-    if (r[0] != -1 || r[1] != 1) {
-        printf("FAIL ah09_rewards %d %d\n", r[0], r[1]);
-        return 1;
-    }
-    {
-        int32_t odd[3] = {1, 2, 3};
-        int32_t odd_r[3];
-        int32_t neg[2] = {-5, 1};
-        int32_t neg_r[2];
-        rewards_i(odd, odd_r, 3);
-        if (odd_r[0] != -1 || odd_r[1] != 0 || odd_r[2] != 1) {
-            printf("FAIL ah09_rewards g3 %d %d %d\n", odd_r[0], odd_r[1], odd_r[2]);
-            return 1;
-        }
-        rewards_i(neg, neg_r, 2);
-        if (neg_r[0] != -2 || neg_r[1] != 1) {
-            printf("FAIL ah09_rewards neg %d %d\n", neg_r[0], neg_r[1]);
-            return 1;
-        }
-    }
-    printf("PASS ah09_rewards\n");
-    return 0;
-}
+#endif

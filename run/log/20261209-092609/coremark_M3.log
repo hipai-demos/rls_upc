@@ -1,0 +1,55 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: coremark_M3
+
+@ 2. compiling sw 
+cp ./app/coremark_M3/coremark_M3.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+ensure_uasm_side: no side files in this release for coremark_M3
+cp ./app/coremark_M3/ref_out.hex ./run/out/ref_out.hex
+./app/coremark_M3/coremark_M3_check.py
+=================================== 
+case: coremark_M3
+root: <rls_upc>
+result: dsw_di1.log vs ref_out.hex: 4/4 matched, 4 observed
+=== SUMMARY ===
+input num      : 4
+output num     : 4
+compared words : 4
+bit_match     : 4
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+=================================== 
+=== PERFORMANCE (result) ===
+alu count      : 3 (3 Heavy + 0 Medm; 3 UPU cores)
+log            : <rls_upc>/run/out/dsw_di1.log (4 events)
+input num      : 4
+net throughput : 5 cyc/result
+per-alu ii     : 15 alu*cyc/result
+e2e start      : cyc=0
+e2e end        : cyc=49 (last=47 + 2)
+e2e delay      : 49 cycles
+e2e throughput : 12.25 cyc/input
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 1.4s  ; 5-check result: 0.0s  total: 1.5s
+check result: PASS
+

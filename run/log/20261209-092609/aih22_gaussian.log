@@ -1,0 +1,58 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih22_gaussian
+
+@ 2. compiling sw 
+cp ./app/aih22_gaussian/aih22_gaussian.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+ensure_uasm_side: no side files in this release for aih22_gaussian
+cp ./app/aih22_gaussian/ref_out.hex ./run/out/ref_out.hex
+./app/aih22_gaussian/ah22_gaussian_check.py
+release image: <rls_upc>/app/aih22_gaussian/aih22_gaussian.hex
+ah22 Gaussian：单UPT混合流水，运行期参数，直接调用硬件CORDIC
+artifacts      : /tmp/u2-qa2wcozr/20261209-093544-077179-public
+parameter read : True
+LCG source     : True
+MWA/MWD count  : 64/64
+address errors : []
+pair errors    : []
+=== NUMERICAL (cmodel / standard C) ===
+max abs error  : 3.36170196533e-05, index=result['worst_index']
+bit differences: 64
+=== PERFORMANCE (Mixed / UPT0) ===
+upu count      : 8
+input num      : 64 Gaussian results
+input intervals: [1] (LCG s1 phase source DI2, cycles)
+write intervals: [1] (UDM MWD DO28, cycles)
+net throughput : 1 cyc/result
+e2e start      : 0 (本UPT UCTL首指令)
+e2e end        : 336 (末笔MWA/MWD同拍握手日志，不代表物理SRAM内部写沿)
+e2e delay      : 336 cycles
+e2e throughput : 5.25 cyc/result
+=== SUMMARY ===
+bit_match     : 64
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 7.8s  ; 5-check result: 0.5s  total: 8.4s
+check result: PASS
+

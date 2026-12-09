@@ -1,0 +1,88 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih03_ew_silu
+
+@ 2. compiling sw 
+cp ./app/aih03_ew_silu/aih03_ew_silu.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+synth ah03_parameters.txt
+cp ./app/aih03_ew_silu/ref_out.hex ./run/out/ref_out.hex
+./app/aih03_ew_silu/ah03_ew_silu_check.py
+case artifacts : /tmp/u2-wqes599i/20261209-093257-033832
+ah03_ew_silu：FP32 SiLU，Heavy/Medm/Full 三套完整 UDM 写回
+root           : /tmp/u2-wqes599i/20261209-093257-033832
+运行方式       : 检查公共流程的本次装配与仿真产物
+reference      : cmodel；标准 C 误差单独报告
+
+=== PERFORMANCE (Heavy / UPT0) ===
+upu count      : 4
+核型与分工     : Heavy核心数据流，核数包含地址辅助核
+input num      : 64 (本例原始输入工作量)
+net throughput : 1 cyc/result
+统计口径       : 单路为相邻有效结果平均间隔；并行路为有效写数据窗拍数/完整结果数
+各路固定间隔   : 1
+e2e start      : 0 (UCTL 复位后首指令)
+e2e end        : 140 (最后一笔业务写地址/数据被接受)
+e2e delay      : 140 cycles
+e2e throughput : 2.188 cyc/input (delay / input num)
+bitmatch       : 64/64；PASS
+标准 C 位差异  : 26
+标准 C 最大误差: 1.1920929e-07
+
+=== PERFORMANCE (Medm / UPT1) ===
+upu count      : 3
+核型与分工     : Medm核心数据流，核数包含地址辅助核
+input num      : 64 (本例原始输入工作量)
+net throughput : 1 cyc/result
+统计口径       : 单路为相邻有效结果平均间隔；并行路为有效写数据窗拍数/完整结果数
+各路固定间隔   : 1
+e2e start      : 0 (UCTL 复位后首指令)
+e2e end        : 121 (最后一笔业务写地址/数据被接受)
+e2e delay      : 121 cycles
+e2e throughput : 1.891 cyc/input (delay / input num)
+bitmatch       : 64/64；PASS
+标准 C 位差异  : 26
+标准 C 最大误差: 1.1920929e-07
+
+=== PERFORMANCE (Full / UPT2) ===
+upu count      : 8
+核型与分工     : 4 Heavy + 4 Medm，2路计算/访存
+input num      : 64 (本例原始输入工作量)
+net throughput : 0.5 cyc/result
+统计口径       : 单路为相邻有效结果平均间隔；并行路为有效写数据窗拍数/完整结果数
+各路固定间隔   : 1, 1
+e2e start      : 0 (UCTL 复位后首指令)
+e2e end        : 94 (最后一笔业务写地址/数据被接受)
+e2e delay      : 94 cycles
+e2e throughput : 1.469 cyc/input (delay / input num)
+bitmatch       : 64/64；PASS
+标准 C 位差异  : 26
+标准 C 最大误差: 1.1920929e-07
+
+=== SUMMARY ===
+bit_match     : 192
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 1.6s  ; 5-check result: 0.5s  total: 2.1s
+check result: PASS
+

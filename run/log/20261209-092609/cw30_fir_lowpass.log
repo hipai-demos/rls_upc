@@ -1,0 +1,60 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw30_fir_lowpass
+
+@ 2. compiling sw 
+cp ./app/cw30_fir_lowpass/cw30_fir_lowpass.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw30_fir_lowpass/ref_out.hex ./run/out/ref_out.hex
+./app/cw30_fir_lowpass/cw30_fir_lowpass_check.py
+upu0 CP_IRAM=346/1024 DP_IRAM=70/1024
+uctl IRAM=78/1024 targets=[]
+dsw IRAM=15/1024 targets=[]
+upu5 IRAM=115/1024 targets=[3, 29, 30, 32, 33, 46, 72, 76]
+upu6 IRAM=118/1024 targets=[3, 30, 31, 58, 72, 78]
+frame=0 n=16 taps=4 desc_MRA=75 first_timed_MRA=119 x_reads=16 first_pair=131 last_pair=146 last_commit=147 e2e=28 II=1
+frame=1 n=64 taps=4 desc_MRA=235 first_timed_MRA=279 x_reads=64 first_pair=291 last_pair=354 last_commit=355 e2e=76 II=1
+frame=2 n=9 taps=1 desc_MRA=395 first_timed_MRA=439 x_reads=9 first_pair=451 last_pair=459 last_commit=460 e2e=21 II=1
+frame=3 n=6 taps=0 desc_MRA=555 first_timed_MRA=555 x_reads=0 first_pair=611 last_pair=616 last_commit=617 e2e=62 II=1
+frame=4 n=1 taps=4 desc_MRA=715 first_timed_MRA=759 x_reads=1 first_pair=771 last_pair=771 last_commit=772 e2e=13 II=NA
+frame=5 n=0 taps=4 desc_MRA=875 x_reads=0 writes=0
+frame=6 n=7 taps=2 desc_MRA=1035 first_timed_MRA=1079 x_reads=7 first_pair=1091 last_pair=1097 last_commit=1098 e2e=19 II=1
+frame=7 n=7 taps=3 desc_MRA=1195 first_timed_MRA=1239 x_reads=7 first_pair=1251 last_pair=1257 last_commit=1258 e2e=19 II=1
+frame=8 n=5 taps=-2 desc_MRA=1355 first_timed_MRA=1355 x_reads=0 first_pair=1411 last_pair=1415 last_commit=1416 e2e=61 II=1
+frame=9 n=-2 taps=4 desc_MRA=1515 x_reads=0 writes=0
+x_reads=104 write_bitmatch=115/115 last_commit=C1416 last_park=C1533 quiet_cycles=139 extra_beats=0 missing_beats=0 SIMEND=1 (C1672)
+=== PERFORMANCE (UPT0) ===
+dtype           : int32
+core            : Mixed/UPT0
+alu count       : 5 (1 Heavy + 2 Medm; 3 UPU cores: H0 dual-AGU, M5 tap3+tap2, M6 tap1+tap0)
+input num       : 16
+net throughput  : 1 cyc/result
+per-alu ii      : 5 alu*cyc/result
+ii bound        : 1 cyc/sample
+e2e delay       : 28 cyc (first x MRA to last SRAM commit)
+e2e throughput  : 1.75 cyc/input
+=== SUMMARY ===
+bit_match       : 115
+bit_mismatch    : 0
+RESULT          : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 8.5s  ; 5-check result: 0.2s  total: 8.7s
+check result: PASS
+

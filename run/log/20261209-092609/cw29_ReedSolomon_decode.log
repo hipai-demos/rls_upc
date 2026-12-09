@@ -1,0 +1,54 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw29_ReedSolomon_decode
+
+@ 2. compiling sw 
+cp ./app/cw29_ReedSolomon_decode/cw29_ReedSolomon_decode.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw29_ReedSolomon_decode/ref_out.hex ./run/out/ref_out.hex
+./app/cw29_ReedSolomon_decode/cw29_ReedSolomon_decode_check.py
+upu0 CP=12/1024 DP=6/1024 absolute=[9]
+upu4 IRAM=31/1024 absolute=[27, 29] relative=[]
+upu5 IRAM=33/1024 absolute=[29, 31] relative=[]
+upu6 IRAM=161/1024 absolute=[140, 153, 157] relative=[]
+upu7 IRAM=51/1024 absolute=[43, 47] relative=[]
+dsw IRAM=15/1024 absolute=[] relative=[]
+uctl IRAM=38/1024 absolute=[] relative=[]
+fixture=default ret=1 symbols=15 GF/old reads=5 writes=2/2 extra_beats=0 missing_beats=0
+p0/term/XOR II=2 cycles/symbol (bound=2); first=C64 status_pair=C252 SRAM=C253 (pair+1) SIMEND=C277
+=== PERFORMANCE (cw29_ReedSolomon_decode default) ===
+dtype          : uint8
+core           : Medm/UPT0
+alu count      : 9 (1 Heavy + 4 Medm; 5 UPU cores)
+input num      : 15
+net throughput : 2 cyc/result
+per-alu ii     : 18 alu*cyc/result
+e2e start      : cyc=64
+e2e end        : cyc=253 (inferred SRAM commit)
+e2e delay      : 189 cyc
+e2e throughput : 12.6 cyc/input
+=== SUMMARY ===
+bit_match      : 2
+bit_mismatch   : 0
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 1.5s  ; 5-check result: 0.2s  total: 1.7s
+check result: PASS
+

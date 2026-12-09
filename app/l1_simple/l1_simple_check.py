@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 import prog_hex
+from release_bitmatch import load_dsw_trace
 
 import argparse
 import atexit
@@ -60,48 +61,10 @@ def load_ref_hex(path: Path) -> list[int]:
 
 
 def load_dsw_vld_data(path: Path, *, through_cycle: int | None = None) -> list[tuple[int, int]]:
-    """保留全部有效项；未接受、坏行和未知有效数据直接失败，不过滤后凑数。"""
-    if not path.is_file():
-        raise FileNotFoundError(path)
-    beats: list[tuple[int, int]] = []
-    data_first = None
-    previous_cycle = -1
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        if line.startswith("#"):
-            if "cyc data vld rdy" in line:
-                data_first = True
-            elif "cyc vld data rdy" in line:
-                data_first = False
-            continue
-        parts = line.split()
-        if len(parts) != 4:
-            raise ValueError(f"DSW 日志应有四列：{path}: {line}")
-        cyc = int(parts[0])
-        if cyc != previous_cycle + 1:
-            raise ValueError(f"DSW 日志周期不连续：{path}: {line}")
-        previous_cycle = cyc
-        # "# cyc data vld rdy" or "# cyc vld data rdy"
-        modern = not data_first if data_first is not None else (
-            parts[1] in ("0", "1") and parts[2] not in ("0", "1"))
-        if modern:
-            vld, data_tok, rdy = parts[1], parts[2], parts[3]
-        else:
-            data_tok, vld, rdy = parts[1], parts[2], parts[3]
-        if vld not in ("0", "1") or rdy not in ("0", "1"):
-            raise ValueError(f"DSW 握手字段未知：{path}: {line}")
-        if vld != "1":
-            continue
-        if rdy != "1" or not re.fullmatch(r"[0-9a-fA-F]{1,8}", data_tok):
-            raise ValueError(f"DSW 有效项未接受或数据未知：{path}: {line}")
-        beats.append((cyc, int(data_tok, 16)))
-    if previous_cycle < 0:
-        raise ValueError(f"DSW 日志没有逐拍观察：{path}")
-    if through_cycle is not None and previous_cycle < through_cycle:
+    trace = load_dsw_trace(path, legacy=True)
+    if through_cycle is not None and trace[-1][0] < through_cycle:
         raise ValueError(f"DSW 日志未覆盖 UCTL 结束周期{through_cycle}：{path}")
-    return beats
+    return [(cycle, value) for cycle, valid, value, ready in trace if valid and ready]
 
 
 def load_uctl_bounds(path: Path, image) -> tuple[int, int]:
@@ -263,9 +226,9 @@ def compare_pair(
     for line in mismatch_detail:
         print(line)
     if mismatch == 0 and extra == 0 and missing == 0:
-        print("RESULT: PASS")
+        print("subcheck: PASS")
     else:
-        print("RESULT: FAIL")
+        print("subcheck: FAIL")
     print()
 
     return {
@@ -400,7 +363,10 @@ def main() -> int:
     for name, prefix, bank, output_name, inactive_name, reference_name, used_upus in CHANNELS:
         log_path = root / "run/out" / (prefix + output_name)
         uctl_path = root / "run/out" / (prefix + "uctl_inst.log")
-        start, finish = load_uctl_bounds(uctl_path, prog_hex.words(root, "uctl", upt=prog_hex.upt_index(prefix)))
+        start, finish = load_uctl_bounds(
+            uctl_path,
+            prog_hex.words(root, "uctl", upt=prog_hex.upt_index(prefix)),
+        )
         finishes.append(finish)
         beats = load_dsw_vld_data(log_path, through_cycle=finish)
         if load_dsw_vld_data(root / "run/out" / (prefix + inactive_name), through_cycle=finish):

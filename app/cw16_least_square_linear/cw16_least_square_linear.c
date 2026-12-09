@@ -1,51 +1,72 @@
-#include "cw_int.h"
+/* ============================================================================
+ * File: cw16_least_square_linear.c
+ * Description:
+ *     Ordinary least-squares linear fit y = a*x + b in FP32.
+ *     When n <= 0 or denominator (n*sxx - sx*sx) == 0.0f, writes a = 0.0f, b = 0.0f.
+ * Revision:
+ *     r0p0: Integerized version. 2026/10/04
+ *     r0p1: Restore native FP32 clean C with fractional/noisy/degenerate selftest. 2026/11/26
+ * ============================================================================ */
 
-/* Fit y = a*x + b. Sums are 32-bit wrap. Division truncates toward 0.
- * den == 0 or n == 0 writes a = 0, b = 0.
- */
-void least_square_linear(const int32_t *x, const int32_t *y, int32_t n,
-                         int32_t *a, int32_t *b)
+void least_square_linear(const float *x, const float *y, int n, float *a, float *b)
 {
-    int32_t i;
-    int32_t sx = 0, sy = 0, sxx = 0, sxy = 0;
-    int32_t den, av, bv;
+    int i;
+    float sx = 0.0f;
+    float sy = 0.0f;
+    float sxx = 0.0f;
+    float sxy = 0.0f;
+    float fn, den;
 
-    for (i = 0; i < n; i++) {
-        sx = cw_add32(sx, x[i]);
-        sy = cw_add32(sy, y[i]);
-        sxx = cw_add32(sxx, cw_mullo(x[i], x[i]));
-        sxy = cw_add32(sxy, cw_mullo(x[i], y[i]));
-    }
-    den = cw_add32(cw_mullo(n, sxx), (int32_t)(0u - (uint32_t)cw_mullo(sx, sx)));
-    if (n == 0 || den == 0) {
-        *a = 0;
-        *b = 0;
+    if (n <= 0) {
+        *a = 0.0f;
+        *b = 0.0f;
         return;
     }
-    av = cw_add32(cw_mullo(n, sxy), (int32_t)(0u - (uint32_t)cw_mullo(sx, sy))) / den;
-    bv = cw_add32(sy, (int32_t)(0u - (uint32_t)cw_mullo(av, sx))) / n;
-    *a = av;
-    *b = bv;
+    for (i = 0; i < n; ++i) {
+        sx += x[i];
+        sy += y[i];
+        sxx += x[i] * x[i];
+        sxy += x[i] * y[i];
+    }
+    fn = (float)n;
+    den = fn * sxx - sx * sx;
+    if (den == 0.0f) {
+        *a = 0.0f;
+        *b = 0.0f;
+        return;
+    }
+    *a = (fn * sxy - sx * sy) / den;
+    *b = (sy - (*a) * sx) / fn;
 }
 
-/* ---- freestanding selftest (rdcycle latency) ---- */
+#if !defined(CASE_NO_MAIN) && !defined(L1_REFERENCE_ONLY)
+#include <math.h>
 #include <stdio.h>
-#include <stdint.h>
-#include <string.h>
-#include "perf_monitor.h"
 
 int main(void)
 {
-    int32_t x[3] = {1, 2, 3}, y[3] = {2, 4, 6}, a, b;
-    uint64_t t0, t1;
+    const float x0[8] = {-3.25f, -2.0f, -1.25f, 0.0f, 0.5f, 1.75f, 3.0f, 4.25f};
+    const float y0[8] = {6.125f, 4.25f, 3.125f, 1.25f, 0.5f, -1.375f, -3.25f, -5.125f};
+    const float x1[8] = {-2.1f, -1.6f, -0.35f, 0.2f, 1.4f, 1.9f, 3.2f, 4.1f};
+    const float y1[8] = {1.7f, 1.0f, -0.2f, -0.8f, -2.6f, -2.1f, -4.4f, -5.05f};
+    const float xc[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    const float yc[4] = {-2.0f, 3.0f, 1.0f, 6.0f};
+    float a, b;
     int fail = 0;
 
-    t0 = perf_monitor_start();
-    least_square_linear(x, y, 3, &a, &b);
-    t1 = perf_monitor_end();
-    if (!(a == 2 && b == 0))
-        fail = 1;
-    printf("LAT least_square_linear cycles=%u\n", (unsigned)(t1 - t0));
-    printf(fail ? "least_square_linear: FAIL\n" : "least_square_linear: PASS\n");
+    least_square_linear(x0, y0, 8, &a, &b);
+    if (fabsf(a - (-1.5f)) > 1e-6f || fabsf(b - 1.25f) > 1e-6f) fail = 1;
+
+    least_square_linear(x1, y1, 8, &a, &b);
+    if (!(a < -1.0f && a > -1.2f && b < -0.5f && b > -0.8f)) fail = 1;
+
+    least_square_linear(xc, yc, 4, &a, &b);
+    if (a != 0.0f || b != 0.0f) fail = 1;
+
+    least_square_linear(x0, y0, 0, &a, &b);
+    if (a != 0.0f || b != 0.0f) fail = 1;
+
+    printf("least_square_linear(fp32, 4 cases): %s\n", fail ? "FAIL" : "PASS");
     return fail;
 }
+#endif

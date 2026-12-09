@@ -1,0 +1,69 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih32_kv_page
+
+@ 2. compiling sw 
+cp ./app/aih32_kv_page/aih32_kv_page.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+ensure_uasm_side: no side files in this release for aih32_kv_page
+cp ./app/aih32_kv_page/ref_di1.hex ./run/out/ref_di1.hex
+cp ./app/aih32_kv_page/ref_di9.hex ./run/out/ref_di9.hex
+cp ./app/aih32_kv_page/ref_out.hex ./run/out/ref_out.hex
+./app/aih32_kv_page/ah32_kv_page_check.py
+=================================== 
+case: aih32_kv_page
+root: <rls_upc>
+POPC / 16 beats: dsw_di1.log vs ref_di1.hex: 16/16 matched, 16 observed
+PRMT / 16 beats: dsw_di9.log vs ref_di9.hex: 16/16 matched, 16 observed
+=== SUMMARY ===
+input num      : 16
+output num     : 32
+compared words : 32
+bit_match     : 32
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+=================================== 
+=== PERFORMANCE (POPC / 16 beats) ===
+alu count      : 1 (1 Heavy + 0 Medm; 1 UPU cores)
+log            : <rls_upc>/run/out/dsw_di1.log (16 events)
+input num      : 16
+net throughput : 9 cyc/result
+per-alu ii     : 9 alu*cyc/result
+e2e start      : cyc=0
+e2e end        : cyc=153 (last=151 + 2)
+e2e delay      : 153 cycles
+e2e throughput : 9.562 cyc/input
+
+=== PERFORMANCE (PRMT / 16 beats) ===
+alu count      : 2 (0 Heavy + 1 Medm; 1 UPU cores)
+log            : <rls_upc>/run/out/dsw_di9.log (16 events)
+input num      : 16
+net throughput : 3 cyc/result
+per-alu ii     : 6 alu*cyc/result
+e2e start      : cyc=0
+e2e end        : cyc=64 (last=62 + 2)
+e2e delay      : 64 cycles
+e2e throughput : 4 cyc/input
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 28.5s  ; 5-check result: 0.1s  total: 28.7s
+check result: PASS
+

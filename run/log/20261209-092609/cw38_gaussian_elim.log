@@ -1,0 +1,54 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw38_gaussian_elim
+
+@ 2. compiling sw 
+cp ./app/cw38_gaussian_elim/cw38_gaussian_elim.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw38_gaussian_elim/ref_out.hex ./run/out/ref_out.hex
+./app/cw38_gaussian_elim/cw38_gaussian_elim_check.py
+image uctl: words=16 span=16 max_absolute=0 relative=[]
+image dsw: words=15 span=15 max_absolute=0 relative=[]
+image upu4_cp: words=531 span=602 max_absolute=486 relative=[(31, 481, 512)]
+image upu5_cp: words=319 span=602 max_absolute=230 relative=[(31, 481, 512)]
+image upu6_cp: words=261 span=587 max_absolute=171 relative=[(31, 481, 512)]
+image upu7_cp: words=261 span=587 max_absolute=171 relative=[(31, 481, 512)]
+status=0 pivots=3,3,2,3 stages=4 write_pairs=61 business_reads=86
+x_hex: 3f800002 c0000001 3efffff8 403fffff
+origin=84 first_mra=104 last_status_sram=1208 simend=1233
+=== PERFORMANCE (Medm / UPT0) ===
+dtype          : fp32
+alu count      : 7 (0 Heavy + 4 Medm; 7 active lanes)
+input num      : 1
+net throughput : 32 cyc/result
+per-alu ii     : 224 alu*cyc/result
+ii bound       : 20 cyc/column
+e2e delay      : 1104 cyc
+e2e throughput : 1104 cyc/input
+=== SUMMARY ===
+bit_match     : 61
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 6.4s  ; 5-check result: 0.2s  total: 6.7s
+check result: PASS
+

@@ -1,0 +1,86 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih05_reduce
+
+@ 2. compiling sw 
+cp ./app/aih05_reduce/aih05_reduce.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+synth aih05 side from release contract and bank0
+cp ./app/aih05_reduce/ref_out.hex ./run/out/ref_out.hex
+./app/aih05_reduce/ah05_reduce_check.py
+ah05_reduce：32x32，确定相邻树；3套UDM业务输出分别检查
+root           : /tmp/u2-aq4k4ej7/20261209-093307-557413
+运行方式       : 本次软件模型运行
+数值合同       : FP32 RNE / odd-tail bit carry / root-plus-zero；原C误差单列
+
+implementation : Heavy / UPT0
+=== PERFORMANCE (Heavy / UPT0) ===
+upu count      : 4
+核型与分工     : 4 Heavy + 0 Medm
+input num      : 1024 (完整原始输入，不按分片缩小分母)
+net throughput : 1 cyc/input
+各路输入II     : [1]
+e2e start      : 0 (UCTL首指令)
+e2e end        : 1118 (最后业务写对到达后的下一SRAM接受沿)
+e2e delay      : 1118 cycles
+e2e throughput : 1.0918 cyc/input
+IRAM total     : 650
+bitmatch       : 32/32 PASS
+
+implementation : Medm / UPT1
+=== PERFORMANCE (Medm / UPT1) ===
+upu count      : 4
+核型与分工     : 2 Heavy + 2 Medm
+input num      : 1024 (完整原始输入，不按分片缩小分母)
+net throughput : 1 cyc/input
+各路输入II     : [1]
+e2e start      : 0 (UCTL首指令)
+e2e end        : 1097 (最后业务写对到达后的下一SRAM接受沿)
+e2e delay      : 1097 cycles
+e2e throughput : 1.07129 cyc/input
+IRAM total     : 407
+bitmatch       : 32/32 PASS
+
+implementation : Full / UPT2
+=== PERFORMANCE (Full / UPT2) ===
+upu count      : 8
+核型与分工     : 4 Heavy + 4 Medm
+input num      : 1024 (完整原始输入，不按分片缩小分母)
+net throughput : 0.5 cyc/input
+各路输入II     : [1, 1]
+e2e start      : 0 (UCTL首指令)
+e2e end        : 585 (最后业务写对到达后的下一SRAM接受沿)
+e2e delay      : 585 cycles
+e2e throughput : 0.571289 cyc/input
+IRAM total     : 788
+bitmatch       : 32/32 PASS
+
+原C位型差异    : 0/32，最大绝对差0
+
+=== SUMMARY ===
+bit_match     : 96
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 6.3s  ; 5-check result: 1.5s  total: 8.7s
+check result: PASS
+

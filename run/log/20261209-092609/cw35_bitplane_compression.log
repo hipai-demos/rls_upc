@@ -1,0 +1,56 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw35_bitplane_compression
+
+@ 2. compiling sw 
+cp ./app/cw35_bitplane_compression/cw35_bitplane_compression.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw35_bitplane_compression/ref_out.hex ./run/out/ref_out.hex
+./app/cw35_bitplane_compression/cw35_bitplane_compression_check.py
+frame=0 n=4 planes=4 first_MRA=55 last_TX=156 e2e=101 payload_reads=4 payload_gap=3 plane_gap=6
+frame=1 n=32 planes=32 first_MRA=170 last_TX=447 e2e=277 payload_reads=32 payload_gap=1 plane_gap=1..4
+frame=2 n=1 planes=1 first_MRA=467 last_TX=541 e2e=74 payload_reads=1 payload_gap=NA plane_gap=NA
+frame=3 n=7 planes=3 first_MRA=555 last_TX=659 e2e=104 payload_reads=7 payload_gap=3 plane_gap=6
+frame=4 n=3 planes=32 first_MRA=673 last_TX=776 e2e=103 payload_reads=3 payload_gap=1 plane_gap=1
+frame=5 n=0 planes=4 payload_reads=0 TX=0
+frame=6 n=33 planes=4 payload_reads=0 TX=0
+frame=7 n=4 planes=0 payload_reads=0 TX=0
+frame=8 n=4 planes=33 payload_reads=0 TX=0
+=== PERFORMANCE (UPT0, 32 words × 32 planes) ===
+dtype           : int32
+core            : Medm/UPT0
+alu count       : 8 (4 Medm)
+input num       : 32 requested planes
+throughput scope: within-frame TX interval
+net throughput  : 1.677 cyc/plane
+per-alu ii      : 13.419 alu*cyc/plane
+e2e delay       : 277 cyc (first descriptor MRA to last TX)
+e2e throughput  : 8.656 cyc/plane
+per-alu e2e     : 69.250 alu*cyc/plane
+peak IRAM       : 1019/1024 words
+=== SUMMARY ===
+read_match      : 65 (47 payload)
+bit_match       : 72
+bit_mismatch    : 0
+RESULT          : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 43.0s  ; 5-check result: 0.2s  total: 43.3s
+check result: PASS
+

@@ -1,0 +1,97 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: l1_branch1_0
+
+@ 2. compiling sw 
+cp ./app/l1_branch1_0/l1_branch1_0.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/l1_branch1_0/ref_out.hex ./run/out/ref_out.hex
+./app/l1_branch1_0/l1_branch1_0_check.py
+release: no .v in this package, skip stub gate (<rls_upc>/app/l1/3_branch1_0/l1_branch1_0.v)
+═══════════════════════════════════════════════════════════════
+PORT MAPPING
+═══════════════════════════════════════════════════════════════
+  Data source  : upu0.tx1 -> DSW di1 -> UDM.p1.mwd
+  DSW port     : di1 (single port, no merge)
+  Merge        : none
+  Ref formula  : v=A[i]+c; if (v>t) v=SAT
+  Expected len : derived from ref_out.hex
+  Data chain   : UPU1(MRA) -> UDM/DSW -> UPU0(MRD+add+branch) -> tx1 -> di1
+
+═══════════════════════════════════════════════════════════════
+════════════════════════════════════════════════
+CHECK: l1_branch1_0
+════════════════════════════════════════════════
+source : dsw_di1
+
+── counts ──
+  ref    : 32
+  res    : 32
+  match  : 32
+  mismatch: 0
+  extra  : 0
+  missing: 0
+  rate   : 100.0%
+
+── head (first 5) ──
+  idx  ref          res          note
+  0    0x000000fc   0x000000fc   ✓
+  1    0x000000fd   0x000000fd   ✓
+  2    0x000000fe   0x000000fe   ✓
+  3    0x000000ff   0x000000ff   ✓
+  4    0x00000100   0x00000100   ✓
+
+── tail (last 1) ──
+  ref[31]    = 0x5555ffff
+  res[31]    = 0x5555ffff
+
+════════════════════════════════════════════════
+Primary stream: PASS
+════════════════════════════════════════════════
+[REPORT] -> <rls_upc>/run/out/check_report.md
+=== PERFORMANCE (upu0 di1) ===
+log            : <rls_upc>/app/l1_branch1_0/../../run/out/dsw_di1.log (32 vld=1 && rdy=1 beats)
+input num      : 32 (__in_len)
+net throughput : 6 cyc/result
+e2e start      : cyc=0 (uctl first inst after reset)
+e2e end        : cyc=217 (last vld beat cyc=215 + 2 udm)
+e2e delay      : 217 cycles
+e2e throughput : 6.781 cyc/input (e2e_delay / input_num)
+
+=== medm sidecar (dsw_di9 / PRMT) ===
+expect n=16 got n=16 match=16
+Medm sidecar: PASS
+=== PERFORMANCE (medm dsw_di9 / PRMT) ===
+alu count      : 4 (0 Heavy + 2 Medm; 2 UPU cores)
+log            : <rls_upc>/run/out/dsw_di9.log (16 events)
+input num      : 16
+net throughput : 3 cyc/result
+per-alu ii     : 12 alu*cyc/result
+e2e start      : cyc=0
+e2e end        : cyc=64 (last=62 + 2)
+e2e delay      : 64 cycles
+e2e throughput : 4 cyc/input
+
+=== SUMMARY ===
+RESULT: PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 1.2s  ; 5-check result: 0.1s  total: 1.3s
+check result: PASS
+

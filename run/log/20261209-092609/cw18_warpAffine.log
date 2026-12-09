@@ -1,0 +1,51 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw18_warpAffine
+
+@ 2. compiling sw 
+cp ./app/cw18_warpAffine/cw18_warpAffine.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw18_warpAffine/ref_out.hex ./run/out/ref_out.hex
+./app/cw18_warpAffine/cw18_warpAffine_check.py
+clean C / FP32 model: 16 output words, max 0 ULP
+uctl IRAM=32/1024 targets=[]
+dsw IRAM=15/1024 targets=[]
+upu4 IRAM=342/1024 targets=[3, 64, 115, 127, 189, 204, 244, 248, 249, 254, 255, 256, 257, 320]
+upu5 IRAM=332/1024 targets=[3, 115, 204, 320]
+upu6 IRAM=332/1024 targets=[3, 115, 204, 320]
+upu7 IRAM=334/1024 targets=[3, 194, 283, 320]
+frame=0 dst=16 first_MRA=168 first_commit=417 last_commit=1752 E2E=1584 II=89
+=== PERFORMANCE (UPT0) ===
+dtype          : fp32
+alu count      : 8 (0 Heavy + 4 Medm; 4 UPU cores)
+input num      : 16
+net throughput : 89 cyc/result
+per-alu ii     : 712 alu*cyc/result
+e2e delay      : 1584 cyc
+e2e throughput : 99 cyc/input
+=== SUMMARY ===
+bit_match      : 16
+bit_mismatch   : 0
+RESULT         : PASS
+DETAIL         : (16 output words, extra_beats=0 missing_beats=0)
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 9.1s  ; 5-check result: 0.2s  total: 9.3s
+check result: PASS
+

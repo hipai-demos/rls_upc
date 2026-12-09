@@ -1,0 +1,52 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih28_mla_prefill
+
+@ 2. compiling sw 
+cp ./app/aih28_mla_prefill/aih28_mla_prefill.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+ensure_uasm_side: no side files in this release for aih28_mla_prefill
+./app/aih28_mla_prefill/ah28_mla_prefill_check.py
+CHECK: ah28_mla_prefill_fp32
+标准 FP32 C 对照，1024 项，最大绝对误差 0.00362718105
+=== PERFORMANCE (ah28_mla_prefill_fp32) ===
+dtype          : mixed
+core           : Mixed/UPT0-3
+alu count      : 48 (16 Heavy + 16 Medm; 32 UPU cores; 4 TPU)
+input num      : 187168 (业务乘积)
+result cycles  : 6019..6290 (Y 写请求)
+net throughput : 0.001448 cyc/product (四 UPT 合计，按业务乘积归一化)
+per-alu ii     : 0.0695 alu*cyc/product
+e2e start      : cyc=42 (首笔 X 读请求)
+e2e end        : cyc=6291 (末笔 Y 提交)
+e2e delay      : 6250 cycles
+e2e throughput : 0.03339 cyc/product
+
+=== SUMMARY ===
+bit_match     : 1024
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+UDM readback  : 1024/1024
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 35.2s  ; 5-check result: 1.4s  total: 36.7s
+check result: PASS
+

@@ -1,72 +1,803 @@
-#!/usr/bin/env python3
-"""A-grade checker for ah01_ew_add: stub=>FAIL; else exact C vs dsw_di1 (no trim)."""
-from __future__ import annotations
-
-_ASM_TEXT = "// ============================================================================\n// ah01_ew_add (Ventus vecadd-aligned subset S1)\n// REAL on-chip. NOT remount. NOT MB golden. NOT y=x.\n// Contract: N=64 a[i]=i, b=1 -> y[i]=i+1; hevy ADD on-chip; score dsw_di1.\n// Mapping: ah01_ew_add_mapping.md (skill 3.1-3.5 + sec.4). Mimic: l1_simple golden.\n// ============================================================================\n\n// ============================================================================\n\n// --------------------------------------------------------\n// 1.1 for app var\n// --------------------------------------------------------\n\nlocalparam __in_len         = 16'h40;\nlocalparam __scalar         = 32'h0000_0001;\n\nlocalparam __addr_stride    = 32'h0000_0001;\nlocalparam __r0_addr_start  = UDM_MB0_MRA_BASE - __addr_stride; // FIXME: in put_design_cfg.v\nlocalparam __w0_addr_start  = UDM_MB1_MWA_BASE - __addr_stride;\nlocalparam __r1_addr_start  = UDM_MB2_MRA_BASE - __addr_stride;\nlocalparam __w1_addr_start  = UDM_MB3_MWA_BASE - __addr_stride; // NOTEME: define/parameter/integer\nlocalparam __r2_addr_start  = UDM_MB4_MRA_BASE - __addr_stride; // upu6 medm read\nlocalparam __w2_addr_start  = UDM_MB5_MWA_BASE - __addr_stride; // upu7 medm write\n\n// --------------------------------------------------------\n// 1.2 for upu prog\n// --------------------------------------------------------\n\n// --- Cnt number (CEND = __in_len - FILL + EMPT)\n//\n//   __in_len : golden ref / mb \u6709\u6548 beat \u6570\n//   FILL     : \u4ece loop \u6b21\u6570\u6263\u51cf\uff08\u672c case \u65e0\u5355\u72ec pre-loop cnt\uff0c\u586b 0\uff09\n//   EMPT     : \u8ffd\u52a0 loop \u6b21\u6570 \u2014 body \u8986\u76d6\u6d41\u6c34\u9884\u70ed\uff1buctl \u8986\u76d6\u542f\u52a8 skew + \u6392\u7a7a\n//   \u6709\u6548 beat \u2248 CEND - EMPT(body) == __in_len\n//\n//   UPU0_PIPE_FILL=7 : PROC_1 hevy\uff08r11 dpi seed + grp0/3 \u5bc4\u5b58\uff09rx0->r28->r0->r2->tx1\n//                      CEND=16 \u66fe\u6d4b 10 beat(FILL=6)\uff1bPROC_1 \u518d +1 \u6392\u7a7a\u5f97 16 beat\n//   UPU4_PIPE_FILL=3 : medm alu1_vld \u9884\u70ed\uff0c\u4e0e upu4_prog PC11-13 fill \u4e00\u81f4\n//   \u786e\u8ba4\u811a\u672c: python3 ./app/l1/1_simple/l1_simple_check.py --cend\n\nlocalparam UPU0_PIPE_FILL = 7;\nlocalparam UPU0_FILL      = 0;\nlocalparam UPU0_EMPT      = UPU0_PIPE_FILL;\nlocalparam UPU0_CEND      = __in_len - UPU0_FILL + UPU0_EMPT;  // 23\n\nlocalparam UPU1_FILL = 0;\nlocalparam UPU1_EMPT = UPU0_PIPE_FILL;                         // mwa sync upu0\nlocalparam UPU1_CEND = __in_len - UPU1_FILL + UPU1_EMPT;       // 22\n\nlocalparam UPU4_PIPE_FILL = 3;\nlocalparam UPU4_FILL      = 0;\nlocalparam UPU4_EMPT      = UPU4_PIPE_FILL;\nlocalparam UPU4_CEND      = __in_len - UPU4_FILL + UPU4_EMPT;  // 19\n\nlocalparam UPU5_FILL = 0;\nlocalparam UPU5_EMPT = UPU4_PIPE_FILL;                         // mwa sync upu4\nlocalparam UPU5_CEND = __in_len - UPU5_FILL + UPU5_EMPT;       // 19\n\nlocalparam UPU6_PIPE_FILL = UPU4_PIPE_FILL;\nlocalparam UPU6_FILL      = 0;\nlocalparam UPU6_EMPT      = UPU6_PIPE_FILL;\nlocalparam UPU6_CEND      = __in_len - UPU6_FILL + UPU6_EMPT;  // 19\n\nlocalparam UPU7_FILL = 0;\nlocalparam UPU7_EMPT = UPU6_PIPE_FILL;                         // mwa sync upu6\nlocalparam UPU7_CEND = __in_len - UPU7_FILL + UPU7_EMPT;       // 19\n\nlocalparam DSW_FILL = 0;\nlocalparam DSW_EMPT = 0;\nlocalparam DSW_CEND = __in_len - DSW_FILL + DSW_EMPT;          // static dsw, unused\n\nlocalparam UCTL_BOOT_SKEW = 4;                                   // uctl cnt \u8d77\u70b9 vs upu0 loop\nlocalparam UCTL_FILL      = 0;\nlocalparam UCTL_EMPT      = UPU0_PIPE_FILL + UCTL_BOOT_SKEW;\nlocalparam UCTL_CEND      = __in_len - UCTL_FILL + UCTL_EMPT;  // 26\nlocalparam UCTL_SIM_END   = 16'd20; // drain after CEND, then WS_SIMEND\n\n// --- A2PM \u6307\u6807\uff08body net\uff1bpipe_delay\u2248hevy \u9996\u6837\u901a\u8def\uff0c\u4e0e UPU0_PIPE_FILL \u5bf9\u9f50\uff09\nlocalparam NET_THROUGHPUT = 1;\nlocalparam PIPE_DELAY     = UPU0_PIPE_FILL; // \u5df2\u77e5\u7ecf\u9a8c\u503c\uff1b\u7ec6 hop \u89c1 mapping/TBD-T1\nlocalparam E2E_DELAY      = PIPE_DELAY + NET_THROUGHPUT * __in_len;\n// e2e_throughput = E2E_DELAY / __in_len  \uff08\u4eff\u771f\u540e checker --perf \u590d\u6838\uff09\n\n// iram init depth\uff08put_design_cfg.v ICMAD_WIDTH / IDMAD_WIDTH\uff09\nlocalparam CP_IRAM_DEPTH = (1 << ICMAD_WIDTH);\nlocalparam DP_IRAM_DEPTH = (1 << IDMAD_WIDTH);\nlocalparam DP_DRAM_DEPTH = (1 << DTMAD_WIDTH);\n\n// --- inst num for compile\n//     programmer set when prog, compile use for padding\ninteger inst_num_upu0cp;\ninteger inst_num_upu0dp;\ninteger inst_num_upu1cp;\ninteger inst_num_upu1dp;\n\ninteger inst_num_upu4;\ninteger inst_num_upu5;\ninteger inst_num_upu6;\ninteger inst_num_upu7;\ninteger inst_num_dsw;\ninteger inst_num_uctl;\n\n// --------------------------------------------------------\n// 1.3 for test\n// --------------------------------------------------------\n\n`define INIT_DATA_LINEAR 0 // 0-linear; 1-random\n\ninteger __test_in0[0:__in_len];\ninteger __test_in1[0:__in_len];\ninteger __test_in2[0:__in_len];\ninteger __ref_out0[0:__in_len];\ninteger __ref_out1[0:__in_len];\ninteger __ref_out2[0:__in_len];\n\n// ============================================================================\n// 2. prog\n// ============================================================================\n\n// --------------------------------------------------------\n// 2.1.1 upu0_cp\n//     \u529f\u80fd\uff1a\u4ea7\u751f\u8bfb\u5730\u5740\uff1b\u505a\u504f\u79fb\u91cf\u52a0\u6cd5\n//     \u8f93\u5165\uff1a\u7a0b\u5e8f\u5199\u5165start/stride\n//     \u8f93\u51fa\uff1a\u8bfb\u5730\u5740\uff1b\u52a0\u6cd5\u7ed3\u679c\n//     \u5bf9\u9f50\uff1a\u6bcf\u5468\u671f\u4e00\u4e2a\n//     \u8def\u5f84\uff1ado0/raddr -> dsw-udm-dsw -> udm.p0.mra\n// --------------------------------------------------------\n\n// do0/tx0 = mra\n// do1/tx1 = mwd\n\ntask upu0_cp_prog;\n\tbegin\n\t\t// --- 1. init: sync uctl\n\t\t// stat_ext[0] \u5728 stat_bus[24] = MASK2[8]\u3002\u7c98\u6ede\u4fdd\u4f4f uctl \u7684\u5355\u62cd\u8109\u51b2\u3002\n\n\t\tcpi_reg(`RADR_STAT1_CLSL,            16'h0040, 10'h000);          // sel sticky ext[0], proc=OR\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0000, 10'h000);          // \u4e0d\u770b stat_dp[0]\n\t\tcpi_reg(`RADR_STAT1_MASK2,           16'h0100, 10'h000);          // bus[24] = stat_ext[0]\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_ADDR, `M00_PLS0, 10'd4, 14'h0);   // hold, then pc 4\n\n\t\t// --- 2. common reg - FIXME\n\t\t\n\t\t// --- 3. prog 1. abc-malyer: main loop  (pc 4)\n\t\t\n\t\t// 3.1.1 init reg\n\n\t\tcpi_reg(`RADR_STAT1_MASK2,           16'h0000, 10'h000);          // \u4e22\u6389 ext\uff0c\u907f\u514d\u7c98\u6ede\u628a\u5faa\u73af\u7acb\u523b\u5224\u771f\n\t\tcpi_reg(`RADR_STAT1_CLSL,            16'h0004, 10'h000);          // \u4e0a\u5347\u6cbf\u6e05 sticky ext[0]\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);          // cnt0/1/2 co\n\t\tcpi_reg(`RADR_CNT0_ENDXX,     UPU0_CEND[15:0], 10'h002);          // loop = in_len + pipe_lat\n\t\tcpi_reg(`RADR_CNT0_MISCX,  CntMisc_cfg0[15:0], 10'h003);          // FIXME-setup sync/cost\n\t\t\n\t\t// 3.1.2 main loop\n\t\t\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_ADDR, `M00_PLS0, 10'h000, 14'h4); // cp5-pcs: wait-loop/clear-loop/clear-exit\t\t\n\t\t\n\t\t// --- 3. prog 2. \t\t\n\t\t\n\t\t// --- 4. idle. \n\t\t\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_ADDR, `M00_PLS1, 10'h000, 14'h5); // exception\n\t\tinst_num_upu0cp = 11;\n\tend\nendtask\n\n// --------------------------------------------------------\n// 2.2 upu0_dp\n// --------------------------------------------------------\n\ntask upu0_dp_prog;\n\tbegin\t\n\t\t// --- 1. init/idle\n\t\t\n\t\tdpi_opr(                                // dp0: idle -> keep?\n\t\t        // rsvd\n\t\t\t\t0,0,      // \n\t\t\t\t0,0,0,0,  // mwa, mwd, mra, cpo\n\t\t\t\t0,0,0,0,  // r31/30/29/28: \n\t\t\t\t0,0,0,    // grp4 func/r12/r13: \n\t\t\t\t0,0,0,    // grp3 func/r9/r10: \n\t\t\t\t0,0,0,    // grp2 func/r6/r7: \n\t\t\t\t0,0,0,    // grp1 func/r3/r4: \n\t\t\t\t0,0,0     // grp0 func/r0/r1: \n\t\t);\t\t\n\t\t\n\t\t// --- 2. prog 1.\n\t\t\n\t\t// 2.1.1 init\n\n\t\tdpi_reg(`LD_R11, __r0_addr_start); // dp1: addr_A seed\n\t\tdpi_reg(`LD_R9,  __addr_stride);   // dp2: stride\n\t\tdpi_reg(`LD_R1,  __scalar);        // dp3: s -> r1 keep\n\t\t\n\t\t// body: AGEN_A(r11+=r9)->tx0; rx0->r28->r0; add(r0,r1)->r2->tx1\n\t\tdpi_opr(                                // dp4: body\n\t\t\t\t`DP_TX_R2, `DP_TX_R11,  // tx1=y; tx0=mra\n\t\t\t\t0,0,0,0,\n\t\t\t\t0,7,4,1,              // r28=rx0\n\t\t\t\t5,5,5,\n\t\t\t\t`HEVY_G3_R11ADD, `DP_RSEL_KEEP, 0, // r11+=r9\uff08011\uff1b\u52ff\u7528 G3_ADD\uff09\n\t\t\t\t0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t`HEVY_G0_ADD, 3, `DP_RSEL_KEEP // r2=r0+r1; r0<-r28; r1 keep s\n\t\t);\n\t\tinst_num_upu0dp = 5;\n\tend\nendtask\n\n// --------------------------------------------------------\n// 2.3 upu1_cp\n//     \u529f\u80fd\uff1a\u4ea7\u751f\u5199\u5730\u5740\n//     \u8f93\u5165\uff1a\u7a0b\u5e8f\u5199\u5165start/stride\n//     \u8f93\u51fa\uff1a\u5199\u6570\u636e\n//     \u5bf9\u9f50\uff1a\u6bcf\u5468\u671f\u4e00\u4e2a\uff1b\u5199\u5730\u5740\u6bd4\u8bfb\u5730\u5740\u665a\uff0c\u8d77\u59cb\u5bf9\u9f50/\u72b6\u6001\u540c\u6b65\uff1f\n//     \u8def\u5f84\uff1ado0/raddr -> dsw-udm-dsw -> udm.p1.mwa\n// --------------------------------------------------------\n\ntask upu1_cp_prog;\n\tbegin\n\t\t// \u4e0e upu0 \u540c\u4e00\u62cd\u91ca\u653e\u3002stat \u771f\u5219\u8fdb pc 4\u3002\n\t\tcpi_reg(`RADR_STAT1_CLSL,            16'h0040, 10'h000);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0000, 10'h000);\n\t\tcpi_reg(`RADR_STAT1_MASK2,           16'h0100, 10'h000);\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_ADDR, `M00_PLS0, 10'd4, 14'h0);\n\n\t\tcpi_reg(`RADR_STAT1_MASK2,           16'h0000, 10'h000);\n\t\tcpi_reg(`RADR_STAT1_CLSL,            16'h0004, 10'h000);\n\n\t\t// wait 10 cycles for mwd - FIXME: use cnt\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\t\n\t\t// setup\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_CNT0_ENDXX,     UPU1_CEND[15:0], 10'h002);\n\t\tcpi_reg(`RADR_CNT0_MISCX,  CntMisc_cfg0[15:0], 10'h003);\n\t\t\n\t\t// loop\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_ADDR, `M00_PLS0, 10'h000, 14'h3);\n\t\t\n\t\t// exception: go back to 0\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_ADDR, `M00_PLS1, 10'h000, 14'h0);\n\t\t\n\t\tinst_num_upu1cp = 21;\n\tend\nendtask\n\n// --------------------------------------------------------\n// 2.4 upu1_dp\n// --------------------------------------------------------\n\ntask upu1_dp_prog;\n\tbegin\n\t\tdpi_opr(                                // dp0: idle\n\t\t\t\t0,0,\n\t\t\t\t0,0,0,0,\n\t\t\t\t0,0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t0,0,0\n\t\t);\n\n\t\tdpi_reg(`LD_R11, __w0_addr_start); // dp1: addr_Y seed\n\t\tdpi_reg(`LD_R9,  __addr_stride);   // dp2: stride\n\n\t\tdpi_opr(                                 // dp3: body \u2014 \u4ec5 mwa \u5730\u5740\n\t\t\t\t0, `DP_TX_R11,  // tx0=mwa\n\t\t\t\t0,0,0,0,\n\t\t\t\t0,0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t`HEVY_G3_R11ADD, `DP_RSEL_KEEP, 0, // r11+=stride\n\t\t\t\t0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t0, `DP_RSEL_KEEP, `DP_RSEL_KEEP\n\t\t);\n\t\tinst_num_upu1dp = 4;\n\tend\nendtask\n\n// --------------------------------------------------------\n// 2.5 upu4_prog\n//     \u529f\u80fd\uff1a\u4ea7\u751f\u8bfb\u5730\u5740\uff1b\u5bf9\u8bfb\u6570\u636e\u505a\u52a0\u6cd5\uff0c\u8f93\u51fa - \u4e0d\u540c\u4e8eupu5\n//     \u8f93\u5165\uff1a\u7a0b\u5e8f\u5199\u5165start/stride\uff1bdi0 - \u4e0d\u540c\u4e8eupu5\uff0c2gpr\u5148\u7528\u4f5c\u52a0\u8f7d\u521d\u503c\uff0c\u518d\u7528\u4f5c\u8f93\u5165di0\n//     \u8f93\u51fa\uff1a\u5199\u6570\u636e\n//     \u5bf9\u9f50\uff1a\u6bcf\u5468\u671f\u4e00\u4e2a\uff1b\u8d77\u59cb\u5bf9\u9f50/\u72b6\u6001\u540c\u6b65\uff1f\n//     \u8def\u5f84\uff1ado0/raddr -> dsw-udm-dsw -> di0/rdata -> 2gpr0 -> rd3/regf6\n// --------------------------------------------------------\n\nparameter OSEL_LAOD_2PARAM = {`SFR_OSEL_DFT2GPR, `SFR_OSEL_DFT2GPR, `SFR_OSEL_MEM12GPR,  `SFR_OSEL_MEM02GPR};\nparameter OSEL_LOAD_DI2GPR = {`SFR_OSEL_ALU12DO, `SFR_OSEL_ALU02DO, `SFR_OSEL_MEM22GPR, `SFR_OSEL_DI02GPR};\n\n// alu 0\n//     addr\n// alu 1\n//     add scalar\n\ntask upu4_prog;\n\tbegin\n\t\t// PC 0-1: check (stat_ext[0] | cnt0_co), then go to pc=id\n\t\tupu_medm_reg(`WS_INST, `WD_STMSK, `SFR_STMSK_EXT0_CNT0);\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_IDXX, 9'h0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t\t\t \t `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N);\n\n\t\t// PC 2-5: addr_start/stride -> sfr_mem1/0 -> 2gpr1/0 -> regf1/0\n\t\tupu_medm_reg(`WS_INST, `WD_MEM0, __r1_addr_start);\n\t\tupu_medm_reg(`WS_INST, `WD_MEM1, __addr_stride);\n\t\tupu_medm_reg(`WS_INST, `WD_OSEL,  OSEL_LAOD_2PARAM);\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_NOTA, 9'h0,\n\t\t             `ALU2NOP, `ALU2NOP,\n\t\t\t\t \t `WSEL_1, `WSEL_N, `WSEL_N, `WSEL_0, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N);\n\t\t// PC 6-8: scalar->regf5; OSEL loop for di0/gpr + do1/alu1 vld gating\n\t\tupu_medm_reg(`WS_INST, `WD_MEM2, __scalar);\n\t\tupu_medm_reg(`WS_INST, `WD_OSEL,  OSEL_LOAD_DI2GPR);\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_NOTA, 9'h0,\n\t\t             `ALU2NOP, `ALU2NOP,\n\t\t\t\t \t `WSEL_5, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, // mem2/scalar -> regf5\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N);\n\t\t\n        // PC 9-10: set and start cnt0\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNTMS, {16'h00, CntMisc_1IRCNR});\n\n\t\t// PC 11-13: pipeline fill (reg_vld warm-up before loop)\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_ADDR, 9'h0,\n\t\t             `ALU_DEFALT,               `ALU_UADD,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_0,\n\t\t\t\t \t `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_1, `RSEL_0);\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_ADDR, 9'h0,\n\t\t             `ALU_DEFALT,               `ALU_UADD,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_0,\n\t\t\t\t \t `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_1, `RSEL_0);\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_ADDR, 9'h0,\n\t\t             `ALU_DEFALT,               `ALU_UADD,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_0,\n\t\t\t\t \t `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_1, `RSEL_0);\n\n\t\t// PC 14: loop \u2014 alu1 mwd -> do1 only when alu1_out0_vld\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_ADDR, 9'h0,\n\t\t             `ALU_UADD,                 `ALU_UADD,                 // data add; addr add\n\t\t\t\t\t //                         di0 -> regf6;     alu0_out0 -> refgf0\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_6, `WSEL_7, `WSEL_0,\n\t\t\t\t \t `RSEL_7, `RSEL_6, `RSEL_5, `RSEL_7, `RSEL_1, `RSEL_0);\n\n\t\t// PC 15: exception go back to pc 0\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_ADDR, 9'd0,\n\t\t             `ALU_DEFALT,               `ALU_DEFALT,\n\t\t\t\t \t `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N);\n\n\t\tinst_num_upu4 = 16; // reg 8 + opr 11 (incl. 3 pipe fill)\n\tend\nendtask\n\n// --------------------------------------------------------\n// 2.6 upu5_prog\n//     \u529f\u80fd\uff1a\u4ea7\u751f\u5199\u5730\u5740\n//     \u8f93\u5165\uff1a\u7a0b\u5e8f\u5199\u5165start/stride\n//     \u8f93\u51fa\uff1a\u5199\u5730\u5740\n//     \u5bf9\u9f50\uff1a\u6bcf\u5468\u671f\u4e00\u4e2a\uff1b\u8d77\u59cb\u5bf9\u9f50/\u72b6\u6001\u540c\u6b65\uff1f\n// --------------------------------------------------------\n\nparameter OSEL_BOOT_MWA = 32'h0000_ce65;   // do0=alu0, gpr0=mem0, gpr1=mem1 (upu5 loop mwa)\n\ntask upu5_prog;\n\tbegin\n\t\t// PC 0-1: check (stat_ext[0] | cnt0_co), then go to pc=id\n\t\tupu_medm_reg(`WS_INST, `WD_STMSK, `SFR_STMSK_EXT0_CNT0);\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_IDXX, 9'h0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t\t\t \t `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N);\n\n\t\t// PC 2-5: addr_start/stride -> sfr_mem1/0 -> 2gpr1/0 -> regf1/0\n\t\tupu_medm_reg(`WS_INST, `WD_MEM0, __w1_addr_start);\n\t\tupu_medm_reg(`WS_INST, `WD_MEM1, __addr_stride);\n\t\tupu_medm_reg(`WS_INST, `WD_OSEL,  OSEL_BOOT_MWA);\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_NOTA, 9'h0,\n\t\t             `ALU2NOP, `ALU2NOP,\n\t\t\t\t \t `WSEL_1, `WSEL_N, `WSEL_N, `WSEL_0, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_1, `RSEL_0);\t\t\n\t\t\t\t\t \n\t\t// align timing\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\n        // PC 6-7: set and start cnt0\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU5_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNTMS, {16'h00, CntMisc_1IRCNR});\n\n\t\t// PC 8-9: pipeline fill -> keep loop/go back to 0(end)\n\t\t/*\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS1, `BRH1_ADDR, 9'h0, // pipeline fill\n\t\t             `ALU_DEFALT,               `ALU_UADD,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t\t\t \t `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_1, `RSEL_0);*/\t\t \n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_ADDR, 9'h0,\n\t\t             `ALU_DEFALT,               `ALU_UADD,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_0,\n\t\t\t\t \t `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_1, `RSEL_0);\n\n\t\t// PC 10: exception go back to pc 0\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_ADDR, 9'd0,\n\t\t             `ALU_DEFALT,               `ALU_DEFALT,\n\t\t\t\t \t `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N);\n\n\t\tinst_num_upu5 = 20;\n\tend\nendtask\n\n// --------------------------------------------------------\n// 2.6b upu6_prog \u2014 same as upu4, MB4 read / di13 write-data path\n// --------------------------------------------------------\n\ntask upu6_prog;\n\tbegin\n\t\tupu_medm_reg(`WS_INST, `WD_STMSK, `SFR_STMSK_EXT0_CNT0);\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_IDXX, 9'h0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t\t\t \t `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N);\n\n\t\tupu_medm_reg(`WS_INST, `WD_MEM0, __r2_addr_start);\n\t\tupu_medm_reg(`WS_INST, `WD_MEM1, __addr_stride);\n\t\tupu_medm_reg(`WS_INST, `WD_OSEL,  OSEL_LAOD_2PARAM);\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_NOTA, 9'h0,\n\t\t             `ALU2NOP, `ALU2NOP,\n\t\t\t\t \t `WSEL_1, `WSEL_N, `WSEL_N, `WSEL_0, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N);\n\t\tupu_medm_reg(`WS_INST, `WD_MEM2, __scalar);\n\t\tupu_medm_reg(`WS_INST, `WD_OSEL,  OSEL_LOAD_DI2GPR);\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_NOTA, 9'h0,\n\t\t             `ALU2NOP, `ALU2NOP,\n\t\t\t\t \t `WSEL_5, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N);\n\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU6_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNTMS, {16'h00, CntMisc_1IRCNR});\n\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_ADDR, 9'h0,\n\t\t             `ALU_DEFALT,               `ALU_UADD,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_0,\n\t\t\t\t \t `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_1, `RSEL_0);\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_ADDR, 9'h0,\n\t\t             `ALU_DEFALT,               `ALU_UADD,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_0,\n\t\t\t\t \t `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_1, `RSEL_0);\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_ADDR, 9'h0,\n\t\t             `ALU_DEFALT,               `ALU_UADD,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_0,\n\t\t\t\t \t `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_1, `RSEL_0);\n\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_ADDR, 9'h0,\n\t\t             `ALU_UADD,                 `ALU_UADD,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_6, `WSEL_7, `WSEL_0,\n\t\t\t\t \t `RSEL_7, `RSEL_6, `RSEL_5, `RSEL_7, `RSEL_1, `RSEL_0);\n\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_ADDR, 9'd0,\n\t\t             `ALU_DEFALT,               `ALU_DEFALT,\n\t\t\t\t \t `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N);\n\n\t\tinst_num_upu6 = 16;\n\tend\nendtask\n\n// --------------------------------------------------------\n// 2.6c upu7_prog \u2014 same as upu5, MB5 write-addr\n// --------------------------------------------------------\n\ntask upu7_prog;\n\tbegin\n\t\tupu_medm_reg(`WS_INST, `WD_STMSK, `SFR_STMSK_EXT0_CNT0);\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_IDXX, 9'h0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t\t\t \t `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N);\n\n\t\tupu_medm_reg(`WS_INST, `WD_MEM0, __w2_addr_start);\n\t\tupu_medm_reg(`WS_INST, `WD_MEM1, __addr_stride);\n\t\tupu_medm_reg(`WS_INST, `WD_OSEL,  OSEL_BOOT_MWA);\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_NOTA, 9'h0,\n\t\t             `ALU2NOP, `ALU2NOP,\n\t\t\t\t \t `WSEL_1, `WSEL_N, `WSEL_N, `WSEL_0, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_1, `RSEL_0);\n\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU6_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU6_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU6_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU6_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU6_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU6_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU6_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU6_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU6_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU6_CEND[15:0], 16'h00});\n\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU7_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNTMS, {16'h00, CntMisc_1IRCNR});\n\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_ADDR, 9'h0,\n\t\t             `ALU_DEFALT,               `ALU_UADD,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_0,\n\t\t\t\t \t `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_1, `RSEL_0);\n\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_ADDR, 9'd0,\n\t\t             `ALU_DEFALT,               `ALU_DEFALT,\n\t\t\t\t \t `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N);\n\n\t\tinst_num_upu7 = 20;\n\tend\nendtask\n\n// --------------------------------------------------------\n// 2.7 dsw_prog\n//     \u529f\u80fd\uff1aupu <> udm\u5730\u5740\u3001\u6570\u636e\u8def\u7531\n//     \u8f93\u5165\uff1a\u8fde\u63a5\u5173\u7cfb\n//     \u8f93\u51fa\uff1a\u8fde\u63a5\u63a7\u5236 - \u4e2d\u95f4\u6ca1\u6709\u5207\u6362\n// --------------------------------------------------------\n\n// upu_hevy part\n//    upu0.tx0(di0)   -->   udm.p0.mra(do26)\n//    upu0.rx0(do0)   <--   udm.p0.mrd(di20)\n//    upu0.tx1(di1)   -->   udm.p1.mwd(do28)\n//    upu1.tx0(di2)   -->   udm.p1.mwa(do27)\n// upu_medm part (lane45)\n//    upu4.do0(di8)   -->   udm.p2.mra(do32)\n//    upu4.di0(do8)   <--   udm_p2.mrd(di22)\n//    upu4.do1(di9)   -->   udm.p3.mwd(do34)\n//    upu5.do0(di10)  -->   udm.p3.mwa(do33)\n// upu_medm part (lane67)\n//    upu6.do0(di12)  -->   udm.p4.mra(do38)\n//    upu6.di0(do12)  <--   udm_p4.mrd(di24)\n//    upu6.do1(di13)  -->   udm.p5.mwd(do40)\n//    upu7.do0(di14)  -->   udm.p5.mwa(do39)\n\ntask dsw_prog;\n\tbegin\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO0, 32'h0000_0015);  // do0<-di20: p0.mrd -> upu0.rx\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO1, 32'h0017_0000);  // do8<-di22: p2.mrd -> upu4.di0\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO2, 32'h0000_1900);  // do12<-di24: p4.mrd -> upu6.di0\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO4, 32'h1000_0000);  // do26<-di0: upu0.tx0 -> p0.mra\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO5, 32'h0000_020c);  // do27<-di2, do28<-di1\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO6, 32'h0000_A2C9);  // do32/33/34: upu4/5 -> p2/p3\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO7, 32'h000E_3CD0);  // do38/39/40: upu6/7 -> p4/p5\n\n\t\tdsw_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS0, `BRH1_PLS0, 9'h0, // FIXME: complete\n\t\t             `ALU_UADD, `ALU_BREV,\n\t\t\t\t \t `WSEL_0, `WSEL_0, `WSEL_0,\n\t\t\t\t \t `WSEL_0, `WSEL_0, `WSEL_0,\n\t\t\t\t \t `RSEL_0, `RSEL_0, `RSEL_0,\n\t\t\t\t \t `RSEL_0, `RSEL_0, `RSEL_0\n\t\t\t\t\t);\n\t\tinst_num_dsw = 8;\n\tend\nendtask\n\n// --------------------------------------------------------\n// 2.8 uctl prog\n//     \u529f\u80fd\uff1a\u63a7\u5236upu1/0, upu5/4, dsw\u5355\u5143\uff0c\u5b8c\u6210\u542f\u505c\u3001\u5de5\u4f5c\u3001\u7ed3\u675f\u529f\u80fd\n//     \u8f93\u5165\uff1aupu\u4e4b\u95f4\u7684\u903b\u8f91\u3001\u5ef6\u65f6\u5173\u7cfb\uff0cupu\u6700\u957f\u8def\u5f84\u65f6\u957f/\u7ed3\u675f\u6761\u4ef6\n//     \u8f93\u51fa\uff1a\u76f8\u5173stat_ext[0](start)\n// --------------------------------------------------------\n\ntask uctl_prog;\n\tbegin\n\t\t// 0) \u4e0a\u4f4d\u673a\u90e8\u5206\n\t\t//     upu\u7a0b\u5e8f\u52a0\u8f7d - FIXME?\n\t\t//     \u4e0a\u4f4d\u673a\u63a7\u5236\n\t\n\t\t// 1) \u542f\u52a8\n\t\t//     id, start -> dsw(p10), upu0/1(p0/1), upu4/5(p4/5), upu6/7(p6/7)\n\t\t//     \u6e05stat\uff0cid\u53ef\u4ee5\u7559\u7740\u4e0b\u6b21\u5237\u6389\u5c31\u597d\n\t\tupu_medm_reg(`WS_INST, `WD_SDO9, 32'h00000800);   // p10_id=2(dsw)\n\t\tupu_medm_reg(`WS_INST, `WD_SDO6, 32'h00000802);   //  p0_id=2, p1_id=2(upu 1/0)\n\t\tupu_medm_reg(`WS_INST, `WD_SDO7, 32'h0020_0800);  //  p4_id=2, p5_id=2(upu 5/4)\n\t\tupu_medm_reg(`WS_INST, `WD_SDO8, 32'h0000_0802);  //  p6_id=2, p7_id=2(upu 7/6)\n\t\tupu_medm_reg(`WS_INST, `WD_SDO5, 32'h00105505);   //   set stat_ext[0] -> p0+p1+p4+p5+p6+p7+p10\n\t\tupu_medm_reg(`WS_INST, `WD_SDO5, 32'h0000_0000);  // clear stat_ext[0]\n\t\t//upu_medm_reg(`WS_INST, `WD_SDO9, 32'h0000_0000);\n\n\t\t// 2) \u4e2d\u95f4\u5de5\u4f5c\n\t\t\n\t\t// 3) \u7ed3\u675f\n\t\t//     \u7b49\u6700\u957f\u8def\u5f84\u65f6\u95f4/\u6761\u4ef6\uff0c\u56depc 0\n\t\tupu_medm_reg(`WS_INST, `WD_STMSK, 32'h0000_0001);\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UCTL_CEND, 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNTMS, {16'h00, UctlCntMisc_cfg});\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_PLS1, 9'h0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t\t\t \t `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0);\n\n\t\t// drain \u2192 then TB SIM_END\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UCTL_SIM_END, 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNTMS, {16'h00, UctlCntMisc_cfg});\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_PLS1, 9'h0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t\t\t \t `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0);\n\t\tupu_medm_reg(`WS_SIMEND, `WD_ALUC, 32'h0);\n\n\t\t// o) \u5f02\u5e38\u6355\u83b7\uff0c\u56depc 0 - FIXME: \u5355\u7a0b\u5e8f\u6d4b\u8bd5\u8fd9\u91cc\u5148\u505c\u4f4f\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS0, `BRH1_ADDR, 9'd0, // stop\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t\t\t \t `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0);\n\t\t\t\t\t \n\t\tinst_num_uctl = 15;\n\tend\nendtask\n\n// --------------------------------------------------------\n// 2.9 compile\n// --------------------------------------------------------\n\ninteger __test_in_mb2[0:16'h10];\n\ninitial begin\n\n\t// information - FIXME\n\t$display(\"\\n>>> UASM_run start: compile case - ah01_ew_add\\n\");\n\t$display(\"ah01_ew_add CEND cfg: in_len=%0d\", __in_len);\n\t$display(\"  UPU0/1 CEND=%0d (FILL=%0d EMPT=%0d PIPE_FILL=%0d)\",\n\t\tUPU0_CEND, UPU0_FILL, UPU0_EMPT, UPU0_PIPE_FILL);\n\t$display(\"  UPU4/5 CEND=%0d (FILL=%0d EMPT=%0d PIPE_FILL=%0d)\",\n\t\tUPU4_CEND, UPU4_FILL, UPU4_EMPT, UPU4_PIPE_FILL);\n\t$display(\"  UPU6/7 CEND=%0d (FILL=%0d EMPT=%0d PIPE_FILL=%0d)\",\n\t\tUPU6_CEND, UPU6_FILL, UPU6_EMPT, UPU6_PIPE_FILL);\n\t$display(\"  UCTL   CEND=%0d (FILL=%0d EMPT=%0d BOOT_SKEW=%0d)\",\n\t\tUCTL_CEND, UCTL_FILL, UCTL_EMPT, UCTL_BOOT_SKEW);\n\t$display(\"ah01_ew_add A2PM est: N=%0d net_tp=%0d pipe_delay=%0d e2e_delay=%0d e2e_tp=%0d/%0d\",\n\t\t__in_len, NET_THROUGHPUT, PIPE_DELAY, E2E_DELAY, E2E_DELAY, __in_len);\n\t$display(\"  bottleneck: none in BODY (all II=1); first-sample limited by PIPE_DELAY\");\n\n\t// upu 0\n\tcp_iram_hex = $fopen(UPU0_CIRAM_INITF, \"w\");\n\tdp_iram_hex = $fopen(UPU0_DIRAM_INITF, \"w\");\n\t\n\tupu0_cp_prog();\n\tfor (i = 0; i < (CP_IRAM_DEPTH - inst_num_upu0cp); i = i + 1)\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_ADDR, `M00_PLS0, 10'h0, 14'h6);\n\t\t\n\tupu0_dp_prog();\n\tfor (i = 0; i < (DP_IRAM_DEPTH - inst_num_upu0dp); i = i + 1)\n\t\t$fdisplay(dp_iram_hex, \"%h\", 76'h0);\n\t\n\t$fclose(cp_iram_hex);\n\t$fclose(dp_iram_hex);\n\tdp_dram_hex = $fopen(UPU0_DDRAM_INITF, \"w\");\n\tfor (i = 0; i < DP_DRAM_DEPTH; i = i + 1)\n\t\t$fdisplay(dp_dram_hex, \"%08h\", 32'h0);\n\t$fclose(dp_dram_hex);\n\t$display(\"compiled upu0 prog.\");\n\n\t// upu 1\n\tcp_iram_hex = $fopen(UPU1_CIRAM_INITF, \"w\");\n\tdp_iram_hex = $fopen(UPU1_DIRAM_INITF, \"w\");\n\t\n\tupu1_cp_prog();\n\tfor (i = 0; i < (CP_IRAM_DEPTH - inst_num_upu1cp); i = i + 1)\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_ADDR, `M00_PLS0, 10'h0, 14'h6);\n\tupu1_dp_prog();\n\tfor (i = 0; i < (DP_IRAM_DEPTH - inst_num_upu1dp); i = i + 1)\n\t\t$fdisplay(dp_iram_hex, \"%h\", 76'h0);\n\t\t\n\t$fclose(cp_iram_hex);\n\t$fclose(dp_iram_hex);\n\tdp_dram_hex = $fopen(UPU1_DDRAM_INITF, \"w\");\n\tfor (i = 0; i < DP_DRAM_DEPTH; i = i + 1)\n\t\t$fdisplay(dp_dram_hex, \"%08h\", 32'h0);\n\t$fclose(dp_dram_hex);\n\t$display(\"compiled upu1 prog.\");\n\n\t// upu4\n\tupu_medm_hex = $fopen(UPU4_CIRAM_INITF, \"w\");\n\tupu4_prog();\n\tfor (i = 0; i < (CP_IRAM_DEPTH - inst_num_upu4); i = i + 1)\n\t\t$fdisplay(upu_medm_hex, \"%016h\", 64'h0);\n\t\t\n\t$fclose(upu_medm_hex);\n\t$display(\"compiled upu4 prog.\");\n\n\t// upu 5\n\tupu_medm_hex = $fopen(UPU5_CIRAM_INITF, \"w\");\n\tupu5_prog();\n\tfor (i = 0; i < (CP_IRAM_DEPTH - inst_num_upu5); i = i + 1)\n\t\t$fdisplay(upu_medm_hex, \"%016h\", 64'h0);\n\t\n\t$fclose(upu_medm_hex);\n\t$display(\"compiled upu5 prog.\");\n\n\t// upu6\n\tupu_medm_hex = $fopen(UPU6_CIRAM_INITF, \"w\");\n\tupu6_prog();\n\tfor (i = 0; i < (CP_IRAM_DEPTH - inst_num_upu6); i = i + 1)\n\t\t$fdisplay(upu_medm_hex, \"%016h\", 64'h0);\n\t$fclose(upu_medm_hex);\n\t$display(\"compiled upu6 prog.\");\n\n\t// upu7\n\tupu_medm_hex = $fopen(UPU7_CIRAM_INITF, \"w\");\n\tupu7_prog();\n\tfor (i = 0; i < (CP_IRAM_DEPTH - inst_num_upu7); i = i + 1)\n\t\t$fdisplay(upu_medm_hex, \"%016h\", 64'h0);\n\t$fclose(upu_medm_hex);\n\t$display(\"compiled upu7 prog.\");\n\t\n\t// dsw\n\tdsw_medm_hex = $fopen(DSW_IRAM_INITF, \"w\");\n\tdsw_prog();\n\tfor (i = 0; i < ((1 << 10) - inst_num_dsw); i = i + 1)\n\t\t$fdisplay(dsw_medm_hex, \"%016h\", 64'h0);\t\n\t$fclose(dsw_medm_hex);\n\t$display(\"compiled dsw prog.\");\n\n\t// uctl\n\tupu_medm_hex = $fopen(UCTL_IRAM_INITF, \"w\");\n\tuctl_prog();\n\tfor (i = 0; i < ((1 << UCTL_IADR_WIDTH) - inst_num_uctl); i = i + 1)\n\t\t$fdisplay(upu_medm_hex, \"%h\", 64'h0);\n\t$fclose(upu_medm_hex);\n\t$display(\"compiled uctl prog.\");\n\n\t// init mb\uff0c write ref out\n\tinit_mb();\n\twrite_ref_out();\n\t$display(\"compiled mb init data.\");\n\n\t#10;\n\t$display(\"\\n>>> UASM_run end: ah01_ew_add\\n\");\nend\n\n// ============================================================================\n// 3. mb init\n// ============================================================================\n\ninteger udm_mbN_init_file, udm_file;\ninteger udm_idx;\ninteger w;\ninteger ref_out_file0;\ninteger ref_out_file1;\ninteger dp_dram_hex;\n\ntask init_mb;\n begin\n\t#1;\n\tfor (udm_file = 0; udm_file <= 11; udm_file = udm_file + 1) begin\n\t\t// one file\n\t\tcase (udm_file)\n\t\t\t0:  udm_mbN_init_file = $fopen(UDM_MB0_INITF,  \"w\");\n\t\t\t1:  udm_mbN_init_file = $fopen(UDM_MB1_INITF,  \"w\");\n\t\t\t2:  udm_mbN_init_file = $fopen(UDM_MB2_INITF,  \"w\");\n\t\t\t3:  udm_mbN_init_file = $fopen(UDM_MB3_INITF,  \"w\");\n\t\t\t4:  udm_mbN_init_file = $fopen(UDM_MB4_INITF,  \"w\");\n\t\t\t5:  udm_mbN_init_file = $fopen(UDM_MB5_INITF,  \"w\");\n\t\t\t6:  udm_mbN_init_file = $fopen(UDM_MB6_INITF,  \"w\");\n\t\t\t7:  udm_mbN_init_file = $fopen(UDM_MB7_INITF,  \"w\");\n\t\t\t8:  udm_mbN_init_file = $fopen(UDM_MB8_INITF,  \"w\");\n\t\t\t9:  udm_mbN_init_file = $fopen(UDM_MB9_INITF,  \"w\");\n\t\t\t10: udm_mbN_init_file = $fopen(UDM_MB10_INITF, \"w\");\n\t\t\t11: udm_mbN_init_file = $fopen(UDM_MB11_INITF, \"w\");\n\t\t\t12: udm_mbN_init_file = $fopen(UDM_MB12_INITF, \"w\");\n\t\t\t13: udm_mbN_init_file = $fopen(UDM_MB13_INITF, \"w\");\n\t\t\t14: udm_mbN_init_file = $fopen(UDM_MB14_INITF, \"w\");\n\t\t\t15: udm_mbN_init_file = $fopen(UDM_MB15_INITF, \"w\");\n\t\t\tdefault: udm_mbN_init_file = 0;\n\t\tendcase\n\t\t\n\t\t// init data\n\t\tfor (udm_idx = 0; udm_idx <= 2**10 - 1; udm_idx = udm_idx + 1) begin\n\t\t\tw = 32'h00000000;\n\t\t\tif(`INIT_DATA_LINEAR)\n\t\t\t\tw = (udm_file<<28) + 32'h01230000 + udm_idx;\n\t\t\telse\n\t\t\t\tw = (udm_file == 0 && udm_idx < __in_len) ? udm_idx : 32'h0; // ah01 a[i]=i\n\t\t\t\t\n\t\t\t// cut and save test_in\n\t\t\tif(udm_file==0 && udm_idx <= __in_len)\n\t\t\t\t__test_in0[udm_idx] = w;\n\t\t\tif(udm_file==2 && udm_idx <= __in_len)\n\t\t\t\t__test_in1[udm_idx] = w;\n\t\t\tif(udm_file==4 && udm_idx <= __in_len)\n\t\t\t\t__test_in2[udm_idx] = w;\n\t\t\t\t\n\t\t\t$fdisplay(udm_mbN_init_file, \"%08h\", w);\n\t\tend\n\t\t$fclose(udm_mbN_init_file);\n\tend\nend\nendtask\n\n// ============================================================================\n// 4. ref results\n// ============================================================================\n\ntask write_ref_out;\n\tinteger ri;\n\tbegin\n\t\tref_out_file0 = $fopen(\"./run/out/ref_out0.hex\", \"w\");\n\t\tfor (ri = 0; ri < __in_len; ri = ri + 1) begin\n\t\t\t__ref_out0[ri] = __test_in0[ri] + __scalar; // y=a+b, b=1\n\t\t\t$fdisplay(ref_out_file0, \"%08h\", __ref_out0[ri]);\n\t\tend\n\t\t$fclose(ref_out_file0);\n\t\t\n\t\tref_out_file1 = $fopen(\"./run/out/ref_out1.hex\", \"w\");\n\t\tfor (ri = 0; ri < __in_len; ri = ri + 1) begin\n\t\t\t__ref_out1[ri] = __test_in1[ri] + __scalar;\n\t\t\t$fdisplay(ref_out_file1, \"%08h\", __ref_out1[ri]);\n\t\tend\n\t\t$fclose(ref_out_file1);\n\n\t\tref_out_file1 = $fopen(\"./run/out/ref_out2.hex\", \"w\");\n\t\tfor (ri = 0; ri < __in_len; ri = ri + 1) begin\n\t\t\t__ref_out2[ri] = __test_in2[ri] + __scalar;\n\t\t\t$fdisplay(ref_out_file1, \"%08h\", __ref_out2[ri]);\n\t\tend\n\t\t$fclose(ref_out_file1);\n\tend\nendtask\n\n// ============================================================================\n// EoF\n// ============================================================================"
-
-import argparse
-import sys
-from pathlib import Path
-
-CASE = "ah01_ew_add"
-V_REL = "app/aihot/ah01_ew_add/ah01_ew_add.v"
-EXPECT = list(range(1, 65))
-
-
-def repo_root() -> Path:
-    here = Path(__file__).resolve()
-    for p in [here.parent, *here.parents]:
-        if (p / "run" / "out").is_dir() and (p / "run" / "scripts").is_dir():
-            return p
-    return Path.cwd()
-
-
-def main() -> int:
-    ap = argparse.ArgumentParser(description=f"A-grade check {CASE}")
-    ap.add_argument("root", nargs="?", default=None)
-    ap.add_argument("--log0", default="run/out/dsw_di1.log")
-    ap.add_argument("--no-perf", action="store_true")
-    args = ap.parse_args()
-    base = Path(args.root).resolve() if args.root else repo_root()
-    sys.path.insert(0, str(base / "run" / "scripts"))
-    from checker_lib import compare_exact, fail_no_expect, fail_stub, is_stub_asm_text
-
-    vpath = base / V_REL
-    print("=================================== ")
-    print(f"{CASE} A-grade bitmatch check")
-    print(f"root: {base}")
-    print(f"v: {vpath}")
-    if is_stub_asm_text(_ASM_TEXT):
-        return fail_stub(CASE, vpath)
-    if EXPECT is None:
-        return fail_no_expect(CASE)
-    print(f"C expect={EXPECT}")
-    print()
-    di1 = base / "run/out/dsw_di1.log"
-    do28 = base / "run/out/dsw_do28.log"
-    log0 = base / args.log0
-    if args.log0 == "run/out/dsw_di1.log":
-        log0 = di1 if di1.is_file() else do28
-    r = compare_exact(f"C vs {log0.name} ({CASE})", EXPECT, log0)
-    print("=== SUMMARY ===")
-    print(f"bit_match     : {r['match']}")
-    print(f"bit_mismatch  : {r['mismatch']}")
-    print(f"extra_beats   : {r['extra']}")
-    print(f"missing_beats : {r['missing']}")
-    print(f"RESULT        : {'PASS' if r['pass'] else 'FAIL'}")
-    print("=================================== ")
-    if not getattr(args, "no_perf", False):
-        from checker_lib import report_dsw_performance
-        _in_n = len(EXPECT) if EXPECT is not None else 0
-        report_dsw_performance(
-            f"{log0.name} / expect",
-            log0,
-            input_num=_in_n,
-            base=base,
-            max_beats=_in_n if _in_n > 0 else None,
-        )
-    return 0 if r["pass"] else 1
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+#!/usr/bin/env python3
+"""ah01 FP32 检查；无参数时检查公共流程的本次输出，--run 独立运行。
+
+所有有效输出均参与 bitmatch；标准 C 单独给出误差，不以容差放宽 bitmatch。
+
+修订 2026-11-30，Codex：性能段输出本实现的 fp32 主精度。
+修订 2026-11-05：模型默认目录迁至 app/c_model，保留参数和环境变量覆盖。
+修订 2026-11-02：接入 run_all.py，模型目录默认取环境配置或工作区 c_model。
+修订 2026-11-02：后端和波形选择沿用 L1 的 -simulator、-defineHW 参数语义。
+修订 2026-11-02：终端采用 L1 的 bitmatch、PERFORMANCE、SUMMARY 字段，供 regression 汇总。
+修订 2026-11-03：按 L1 无参数接口读取实际 UDM 输入并生成独立参考，保存本次公共运行产物。
+修订 2026-11-03：以 bank2 写回后实际回读为结果，检查完整写事务；旧发送端记录不能重标为通过。
+修订 2026-11-03：公共预编译模型不导出 DO35，回读地址观察 UPU1.tx1/DI3，并核对实际装配路由。
+修订 2026-11-03：按 2.x 分离检查与统计，统一性能字段，逐一核对计算间隔，DI1 数量只计一次。
+修订 2026-11-03：按用户澄清删除额外核验回读，完成与计时端点为最终业务写口握手。
+修订 2026-11-04：同次独立检查 Heavy/UPT0、Medm/UPT1 与 Full/UPT2；完整汇总三套业务输出。
+"""
+from __future__ import annotations
+
+import argparse
+from contextlib import redirect_stdout
+import io
+import ctypes as ct
+import datetime as dt
+import importlib.util
+import json
+import os
+from pathlib import Path
+try:
+    from release_bitmatch import checker_report_path
+except ImportError:
+    checker_report_path = lambda p: p
+import random
+import re
+import shutil
+import struct
+import subprocess
+import sys
+
+ROOT = next(p for p in Path(__file__).resolve().parents if (p / "run_all.py").is_file())
+
+SOURCES = ["alu_int.c", "alu_rtl_fp.c", "alu_ieee.c", "alu_sfu.c"]
+CASE = "ah01_ew_add"
+CASE_DESCRIPTION = "FP32 加法"
+EXTRA_ROUTES = ((0, 20), (1, 21), (26, 0))
+OUTPUT_BASE = 0x00001000  # UNICAST bank2，偏移0
+WRITEBACK_PROFILE = "udm_write_only_v2"
+STREAM_LOGS = {
+    "compute_tx": "dsw_di1.log",
+    "write_address": "dsw_di2.log",  # UPU1.tx0，实际镜像核对其到 p1.mwa 的路由。
+    "write_data": "dsw_di1.log",  # UPU0.tx1，实际镜像核对其到 p1.mwd 的路由。
+}
+
+
+def inspect_output(work: Path, specs: list[dict], targets: list[list[int]],
+                   read_beats, *, extra_routes: tuple = (), prefix: str = "") -> dict:
+    """检查本用例的 UDM 写路由、地址、数据、数量及握手相位。"""
+    work = Path(work)
+    if not specs or len(specs) != len(targets):
+        raise ValueError("输出布局与独立参考组数不符")
+    if any(len(target) != spec["count"]
+           for spec, target in zip(specs, targets)):
+        raise ValueError("输出布局与独立参考项数不符")
+    errors, counts = [], {}
+    route_words = [int(x, 16) for x in (work / f"run/in/{prefix}dsw_iram_init.hex").read_text(
+        encoding="utf-8").split()][:14]
+    route = 0
+    if len(route_words) != 14:
+        errors.append("DSW 静态路由镜像不足14字")
+    for i, word in enumerate(route_words):
+        if word >> 63 or (word >> 37) & 31 or ((word >> 32) & 31) != 0x10 + i:
+            errors.append(f"DSW 配置字[{i}]格式不符")
+        route |= (word & 0xffffffff) << (32 * i)
+
+    def require_route(output, source_di):
+        if (route >> (6 * output)) & 63 != source_di + 1:
+            errors.append(f"DO{output}未连接要求的 DI{source_di}")
+
+    observed = {}
+    obligations = {}
+
+    def stream(di, count):
+        if di not in observed:
+            observed[di] = read_beats(work / f"run/out/{prefix}dsw_di{di}.log")
+        if di in obligations and obligations[di] != count:
+            errors.append(f"同一 DI{di} 被要求不同事务数量")
+        obligations[di] = count
+        return observed[di]
+
+    groups, ordered, write_cycles, data_cycles = [], [], [], []
+    required = sum(len(target) for target in targets)
+    cursor = 0
+    for k, (spec, target) in enumerate(zip(specs, targets)):
+        count, bank = spec["count"], spec["bank"]
+        base = 1 << (10 + bank)
+        addresses = [base | i for i in range(count)]
+        wa = stream(spec["address_di"], count)
+        wd = stream(spec["data_di"], count)
+        require_route(24 + 3 * spec["port"], spec["address_di"])
+        require_route(25 + 3 * spec["port"], spec["data_di"])
+        counts[f"output{k}/write_address"] = len(wa)
+        counts[f"output{k}/write_data"] = len(wd)
+        write_cycles.extend(c for c, _ in wa + wd)
+        data_cycles.extend(c for c, _ in wd)
+        if len(wa) != count or len(wd) != count:
+            errors.append(f"输出{k}写地址/数据应各{count}项，实际{len(wa)}/{len(wd)}")
+        for i, (_, address) in enumerate(wa):
+            if i >= count or address != addresses[i]:
+                errors.append(f"输出{k}写地址[{i}]不符：0x{address:08x}")
+        for i, (cycle, value) in enumerate(wd):
+            phase = 0
+            if i < len(wa) and cycle != wa[i][0] + phase:
+                errors.append(f"输出{k}写地址/数据[{i}]相位不符：{wa[i][0]}/{cycle}，要求数据偏移{phase}")
+            if i < len(target) and value != target[i]:
+                errors.append(f"输出{k}写数据[{i}]与独立参考不符")
+
+        group = wd
+        groups.append(group)
+        indices = spec.get("indices", list(range(cursor, cursor + len(target))))
+        for j, beat in enumerate(group):
+            index = indices[j] if j < len(indices) else required + k * (count + 1) + j
+            ordered.append((index, beat))
+        cursor += len(target)
+
+    for output, source in extra_routes:
+        require_route(output, source)
+    ordered.sort(key=lambda item: item[0])
+    # 同一 DI 兼作计算 TX 和写数据，或被多处引用，只统计一次额外/缺失拍。
+    extra = sum(max(0, len(observed[di]) - count) for di, count in obligations.items())
+    missing = sum(max(0, count - len(observed[di])) for di, count in obligations.items())
+    return {
+        "pass": not errors, "errors": errors, "counts": counts,
+        "extra_beats": extra, "missing_beats": missing,
+        "write_observation": "DSW DI valid/ready + actual assembled UDM MWA/MWD route",
+        "output_layout": [{key: value for key, value in spec.items()
+                           if key not in ("addresses", "indices")} for spec in specs],
+        "writeback_verified": not errors,
+        "write_first_cycle": min(write_cycles) if write_cycles else None,
+        "write_last_cycle": max(write_cycles) if write_cycles else None,
+        "write_data_first_cycle": min(data_cycles) if data_cycles else None,
+        "write_data_last_cycle": max(data_cycles) if data_cycles else None,
+        "mean_cycles_per_write_output": ((max(data_cycles) - min(data_cycles)) / (len(data_cycles) - 1)
+                                         if len(data_cycles) > 1 else None),
+        "write_groups": groups, "write_stream": [beat for _, beat in ordered],
+    }
+
+
+def read_parameters(work: Path) -> int:
+    parameters = read_hex(work / "run/out/ah01_parameters.txt")
+    if len(parameters) != 5 or not 1 <= parameters[0] <= 512 or parameters[1:] != [0, 1, 2, 0]:
+        raise ValueError(f"ah01 本次装配参数不符：{parameters}")
+    return parameters[0]
+
+
+def read_inputs(work: Path, info: dict) -> tuple[list[int], list[int]]:
+    n = read_parameters(work)
+    if info.get("case") != CASE or info.get("writeback_profile") != WRITEBACK_PROFILE:
+        raise ValueError("运行身份不符：当前入口检查仅业务写回版本，旧记录保留原身份")
+    if info.get("n") != n or info.get("output_bank") != 2 or info.get("output_offset") != 0:
+        raise ValueError("运行记录与本次装配规模/输出布局不符")
+    a = read_hex(work / "run/in/udm_mb0_init.hex")
+    b = read_hex(work / "run/in/udm_mb1_init.hex")
+    if len(a) != 1024 or len(b) != 1024:
+        raise ValueError("本次 UDM bank0/1 镜像长度应为 1024")
+    return a[:n], b[:n]
+
+
+def save_case_sources(work: Path) -> None:
+    case_dir = Path(__file__).resolve().parent
+    for name in (f"{CASE}.v", f"{CASE}.c", f"{CASE}_cmodel.c", f"{CASE}_check.py"):
+        if (case_dir / name).is_file(): shutil.copy2(case_dir / name, work / name)
+
+
+def u32(x: float) -> int:
+    return struct.unpack("<I", struct.pack("<f", x))[0]
+
+
+def f32(x: int) -> float:
+    return struct.unpack("<f", struct.pack("<I", x))[0]
+
+
+def write_hex(path: Path, data: list[int]) -> None:
+    path.write_text("".join(f"{v:08x}\n" for v in data), encoding="utf-8")
+
+
+def read_hex(path: Path) -> list[int]:
+    return [int(x, 16) for x in path.read_text(encoding="utf-8").split()]
+
+
+def command(argv: list[str], cwd: Path, log: Path) -> None:
+    with log.open("w", encoding="utf-8") as out:
+        out.write("+ " + " ".join(map(str, argv)) + "\n")
+        out.flush()
+        result = subprocess.run(argv, cwd=cwd, stdout=out, stderr=subprocess.STDOUT,
+                                timeout=120)
+    if result.returncode:
+        raise RuntimeError(f"命令失败，见 {log}")
+
+
+def inputs(n: int, distribution: str, seed: int) -> tuple[list[int], list[int]]:
+    if distribution == "regular":
+        a = [u32((i % 17 - 8) * 0.25) for i in range(n)]
+        b = [u32((i % 11 - 5) * 0.125) for i in range(n)]
+    else:
+        rng = random.Random(seed)
+        a = [u32(rng.uniform(-8, 8)) for _ in range(n)]
+        b = [u32(rng.uniform(-4, 4)) for _ in range(n)]
+    return a, b
+
+
+def reference(model: Path, work: Path, a: list[int], b: list[int],
+              n: int) -> tuple[list[int], list[int]]:
+    if "cbb_alul_ops_r0p4" not in (model / "README.md").read_text(encoding="utf-8"):
+        raise ValueError("模型身份不符，需要 cbb_alul_ops_r0p4")
+    case_dir = Path(__file__).resolve().parent
+    so = work / "reference.so"
+    command(["/usr/bin/gcc", "-std=c11", "-O2", "-shared", "-fPIC",
+             "-fno-fast-math", "-ffp-contract=off", "-DAIHOT_NO_MAIN",
+             "-I", str(model / "include"), str(case_dir / f"{CASE}.c"),
+             str(case_dir / f"{CASE}_cmodel.c"),
+             *[str(model / "src" / src) for src in SOURCES], "-lm", "-o", str(so)],
+            work, work / "reference-build.log")
+    lib = ct.CDLL(str(so))
+    words = ct.c_uint32 * len(a)
+    aa, bb = words(*a), words(*b)
+    count = n
+    yy = (ct.c_uint32 * count)()
+    model_fn = lib.ew_add_fp32_cmodel
+    model_fn.argtypes = [ct.POINTER(ct.c_uint32)] * 3 + [ct.c_int]
+    model_fn.restype = None
+    model_fn(aa, bb, yy, n)
+    expected = list(yy)
+    standard_fn = lib.ew_add_fp32
+    floats = ct.c_float * len(a)
+    fa, fb = floats(*map(f32, a)), floats(*map(f32, b))
+    fy = (ct.c_float * count)()
+    standard_fn.restype = None
+    standard_fn.argtypes = [ct.POINTER(ct.c_float)] * 3 + [ct.c_int]
+    standard_fn(fa, fb, fy, n)
+    standard = list(ct.cast(fy, ct.POINTER(ct.c_uint32 * count)).contents)
+    write_hex(work / "run/out/cmodel.hex", expected)
+    write_hex(work / "run/out/standard.hex", standard)
+    return expected, standard
+
+
+def simulate(work: Path, n: int, simulator: str, define_hw: list[str]) -> None:
+    # 只复用公共 runner 的镜像名和尺寸；不调用其全局目录清空或硬件编译。
+    spec = importlib.util.spec_from_file_location("run_sim", ROOT / "run/scripts/run_sim.py")
+    mod = importlib.util.module_from_spec(spec)
+    import sys
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    # 用公共入口的宏打包和镜像命名规则，按显式参数选择相应模型。
+    hw_args = ["-case", CASE, "-simulator", simulator]
+    for name in define_hw:
+        hw_args.extend(["-defineHW", name])
+    args = mod.parse_args(hw_args)
+    tag = mod.hw_artifact_tag(None, args.define_hw)
+    if args.simulator == "verilator":
+        sim_binary = mod.verilator_bin_path(args.top, tag)
+        sim_command = [str(sim_binary)]
+    else:
+        sim_binary = mod.hw_vvp_path(args.top, tag)
+        sim_command = [mod.resolve_ivl_tool("vvp"), str(sim_binary)]
+    if not sim_binary.is_file():
+        raise FileNotFoundError(f"所选仿真程序不存在：{sim_binary}；请显式选择已有的后端和硬件宏")
+    if args.simulator == "verilator":
+        if not mod.native_sim_binary(sim_binary):
+            raise RuntimeError(f"仿真程序与当前操作系统不匹配：{sim_binary}")
+    else:
+        mod.check_vvp_host(sim_binary)
+    in_dir = work / "run/in"
+    for name in mod.HEX_NAMES:
+        path = in_dir / name
+        if not path.exists():
+            path.write_text("0\n" * mod.HEX_DEPTH, encoding="utf-8")
+    wrapper = work / "assemble.v"
+    wrapper.write_text(
+        'module UASM_run;\n'
+        '`include "./hw/test/u2chip/u2chip_configure.v"\n'
+        '`include "./hw/test/u2chip/u2chip_common.v"\n'
+        '`include "./sw/design/uasm/UASM_lib.v"\n'
+        f'`include "./app/aihot_fp32/{CASE}/{CASE}.v"\n'
+        'endmodule\n', encoding="utf-8")
+    binary = work / "uasm.vvp"
+    command(["/usr/bin/iverilog", "-g2012", "-I", str(ROOT), f"-DAIHOT_N={n}",
+             "-DAIHOT_EXTERNAL_INPUTS",
+             "-s", "UASM_run", "-o", str(binary), str(wrapper)], work, work / "assemble-build.log")
+    command(["/usr/bin/vvp", str(binary)], work, work / "assemble.log")
+    command(sim_command, work, work / "simulation.log")
+
+
+def beats(path: Path) -> list[tuple[int, int]]:
+    result = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        parts = line.split()
+        if not parts or parts[0].startswith("#"):
+            continue
+        if len(parts) != 4:
+            raise ValueError(f"无效输出行：{line}")
+        cycle, valid, data, ready = parts
+        if valid == "1":
+            if ready != "1":
+                raise ValueError("本用例验收需要连续就绪，出现反压")
+            cycle = int(cycle)
+            if result and cycle <= result[-1][0]:
+                raise ValueError(f"有效拍周期未严格递增：{path.name}，{cycle}")
+            result.append((cycle, int(data, 16)))
+    return result
+
+
+def public_run(model: Path) -> tuple[Path, dict]:
+    """公共入口已完成装配和仿真；这里只读取并保存本次产物。"""
+    public_root = Path.cwd().resolve()
+    if not (public_root / "run/in").is_dir() or not (public_root / "run/out").is_dir():
+        public_root = ROOT
+    n = read_parameters(public_root)
+    log = Path(os.environ.get("PUT_CASE_LOG") or public_root / "run/out/run_sim.log").resolve()
+    if not log.is_relative_to(public_root):
+        raise ValueError(f"模型日志不属于本次运行目录：{log}")
+    console = log.read_text(encoding="utf-8")
+    if ">> Simulation Start" not in console or ">> Simulation End" not in console or re.search(
+            r"%Error|FATAL|Assertion failed|readmem.*not found|Reached max sim time", console, re.IGNORECASE):
+        raise ValueError("本次模型未正常启动/结束或输入装载出错")
+
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    work = ROOT / "run/compiler-ai/aihot" / CASE / stamp
+    work.mkdir(parents=True, exist_ok=False)
+    for relative in ("run/in", "run/out"):
+        shutil.copytree(public_root / relative, work / relative,
+                        ignore=shutil.ignore_patterns("*.vcd"))
+    shutil.copy2(log, work / "simulation.log")
+    save_case_sources(work)
+    info = {"case": CASE, "writeback_profile": WRITEBACK_PROFILE, "n": n, "entry": "public",
+            "output_bank": 2, "output_offset": 0, "implementation_profile": "three_v1", "upt_count": 3, "heavy_count": 2,
+            "input_source": "本次装配的 UDM bank0/1 镜像",
+            "public_root": str(public_root), "public_log": str(log),
+            "c_model_root": str(model), "model": "cbb_alul_ops_r0p4, RNE"}
+    (work / "inputs.json").write_text(json.dumps(info, indent=2, ensure_ascii=False) + "\n",
+                                      encoding="utf-8")
+    print(f"case artifacts : {work}")
+    return work, info
+
+
+def check_transactions(work: Path, target: list[int], streams: dict) -> dict:
+    """按实际 DI、装配路由和 UDM 回读检查全部事务及完成条件。"""
+    by_log = {log: streams[name] for name, log in STREAM_LOGS.items()}
+    spec = {"count": len(target), "bank": 2, "port": 1, "address_di": 2, "data_di": 1}
+    wb = inspect_output(work, [spec], [target], lambda path: by_log[path.name], extra_routes=EXTRA_ROUTES)
+    console = (work / "simulation.log").read_text(encoding="utf-8")
+    if ">> Simulation Start" not in console or ">> Simulation End" not in console or re.search(
+            r"%Error|FATAL|Assertion failed|readmem.*not found|Reached max sim time", console, re.IGNORECASE):
+        wb["errors"].append("本次模型未正常启动/结束，或出现装载错误/运行上限")
+    wb["pass"] = not wb["errors"]
+    wb["writeback_verified"] = wb["pass"]
+    return wb
+
+
+def check_function(work: Path, target: list[int], streams: dict) -> dict:
+    wb = check_transactions(work, target, streams)
+    errors = wb["errors"]
+    actual = streams["write_data"]
+    mismatches = [(i, f"{expected:08x}", f"{value:08x}")
+                  for i, (expected, (_, value)) in enumerate(zip(target, actual))
+                  if expected != value]
+    # compute_tx 和 write_data 是同一 DI1 观察口；额外/缺失拍按实际日志各计一次。
+    return {"expected": len(target), "actual": len(actual), "mismatches": len(mismatches),
+            "write_mismatches": mismatches,
+            "bit_match": min(len(target), len(actual)) - len(mismatches),
+            "extra_beats": wb["extra_beats"],
+            "missing_beats": wb["missing_beats"],
+            "stream_counts": {name: len(stream) for name, stream in streams.items()},
+            "transaction_errors": errors,
+            "writeback": {k: v for k, v in wb.items() if k not in ("write_stream", "write_groups")},
+            "pass": not mismatches and len(actual) == len(target) and not errors}
+
+
+def compute_performance(work: Path, info: dict, streams: dict, passed: bool) -> dict:
+    uctl_log = work / "run/out/uctl_inst.log"
+    start = next((int(line.split()[0]) for line in uctl_log.read_text(encoding="utf-8").splitlines()
+                  if line.strip() and not line.lstrip().startswith("#")), None) if uctl_log.is_file() else None
+    tx = streams["compute_tx"]
+    gaps = [right[0] - left[0] for left, right in zip(tx, tx[1:])]
+    net = sum(gaps) / len(gaps) if passed and gaps else None
+    fixed_ii = gaps[0] if passed and gaps and all(gap == gaps[0] for gap in gaps) else None
+    actual = streams["write_data"]
+    write_beats = streams["write_address"] + streams["write_data"]
+    end = max(cycle for cycle, _ in write_beats) if passed and write_beats else None
+    delay = end - start if start is not None and end is not None else None
+    if delay is not None and delay < 0:
+        raise ValueError("末项业务写事务周期早于 UCTL 首指令")
+    heavy_count = info["heavy_count"]
+    medm_count = info.get("medm_count", 0)
+    alu_count = heavy_count + 2 * medm_count
+    return {"upu_count": heavy_count + medm_count, "heavy_count": heavy_count, "medm_count": medm_count,
+            "alu_count": alu_count, "input_num": info["n"],
+            "first_output": actual[0][0] if actual else None,
+            "last_output": actual[-1][0] if actual else None,
+            "mean_cycles_per_output": net, "net_throughput": net,
+            "per_alu_ii": net * alu_count if net is not None and alu_count > 0 else None,
+            "compute_fixed_ii": fixed_ii, "compute_interval_count": len(gaps),
+            "e2e_start_cycle": start, "e2e_end_cycle": end,
+            "e2e_delay": delay, "e2e_throughput": delay / info["n"] if delay is not None else None}
+
+
+def compare_standard(expected: list[int], standard: list[int], streams: dict) -> dict:
+    actual = [value for _, value in streams["write_data"]]
+    return {"max_abs_error_vs_standard": max((abs(f32(m) - f32(s))
+                                              for m, s in zip(expected, standard)), default=0),
+            "max_abs_write_error_vs_standard": max((abs(f32(v) - f32(s))
+                                                       for v, s in zip(actual, standard)), default=0),
+            "standard_bit_differences": sum(m != s for m, s in zip(expected, standard)),
+            "upu_standard_bit_differences": sum(s != value for s, value in zip(standard, actual))}
+
+
+def print_report(result: dict, work: Path, *, show_perf: bool = True) -> None:
+    if "implementations" in result:
+        print_three_report(result, work, show_perf)
+        return
+    print(f"{CASE}：{CASE_DESCRIPTION}，C 输出写入 UDM bank2（UPT0）")
+    print(f"root           : {work}")
+    print(f"运行方式       : {result['execution_mode']}")
+    print(f"reference      : {result['reference']}")
+    print("写入观察       : 地址 DI2、数据 DI1 有效且就绪；装配路由送 p1.MWA/MWD")
+    print("完成条件       : 全部业务写事务接受；不生成额外结果回读")
+    print(f"stream counts  : {result['stream_counts']}")
+    for error in result["transaction_errors"][:8]:
+        print(f"  {error}")
+    for index, expected, actual in result["write_mismatches"][:8]:
+        print(f"  write_data[{index}] exp=0x{expected} got=0x{actual}")
+    print()
+    print("=== NUMERICAL (cmodel / standard C) ===")
+    print(f"model vs C bits: {result['standard_bit_differences']} differences")
+    print(f"write vs C bits: {result['upu_standard_bit_differences']} differences")
+    print(f"max abs error  : {result['max_abs_error_vs_standard']:.9g} (cmodel vs standard C)")
+    print(f"write abs error: {result['max_abs_write_error_vs_standard']:.9g} (write vs standard C)")
+    if show_perf:
+        ii = result["compute_fixed_ii"]
+        print(f"固定计算 II    : {ii if ii is not None else 'N/A'} "
+              f"({result['compute_interval_count']} 个计算结果相邻间隔)")
+        print()
+        print("=== PERFORMANCE (Heavy / UPT0) ===")
+        print("dtype          : fp32")
+        print(f"alu count      : {result['alu_count']} ({result['heavy_count']} Heavy + {result['medm_count']} Medm; {result['upu_count']} UPU cores)")
+        print("核型与分工     : Heavy UPU0 读取/FADD，Heavy UPU1 写地址")
+        print(f"input num      : {result['input_num']} (本例原始输入工作量)")
+        print(f"net throughput : {format_throughput(result['net_throughput'], 'cyc/result')} "
+              "(业务写数据 DI1 的有效平均间隔)")
+        print(f"per-alu ii     : {format_throughput(result.get('per_alu_ii'), 'alu*cyc/result')}")
+        start, end, delay = result["e2e_start_cycle"], result["e2e_end_cycle"], result["e2e_delay"]
+        print(f"e2e start      : {start if start is not None else 'N/A'} (UCTL 复位后首指令)")
+        print(f"e2e end        : {end if end is not None else 'N/A'} (最后一笔业务写地址/数据被接受)")
+        print(f"e2e delay      : {str(delay) + ' cycles' if delay is not None else 'N/A'}")
+        print(f"e2e throughput : {format_throughput(result['e2e_throughput'], 'cyc/input')} "
+              "(e2e delay / input num)")
+    print()
+    print("=== SUMMARY ===")
+    print(f"bit_match     : {result['bit_match']}")
+    print(f"bit_mismatch  : {result['mismatches']}")
+    print(f"extra_beats   : {result['extra_beats']}")
+    print(f"missing_beats : {result['missing_beats']}")
+    print(f"RESULT        : {'PASS' if result['pass'] else 'FAIL'}")
+
+
+def format_throughput(value: float | None, unit: str) -> str:
+    return "N/A" if value is None else f"{value:.4g} {unit}"
+
+
+def write_bitmatch_txt(work: Path, info: dict, result: dict, expected: list[int],
+                       standard: list[int], streams: dict, summary: str) -> None:
+    """保留每一路所有有效项，逐项同时给出写回、回读和独立参考。"""
+    def hx(v):
+        return "NA" if v is None else f"{v:08x}"
+    def val(v):
+        return "NA" if v is None else f"{f32(v):.9g}"
+    def error(a, b):
+        return "NA" if a is None or b is None else f"{abs(f32(a)-f32(b)):.9g}"
+    def ulp(a, b):
+        if a is None or b is None or (a & 0x7fffffff) > 0x7f800000 or (b & 0x7fffffff) > 0x7f800000:
+            return "NA"
+        if (a & 0x7fffffff) == 0 and (b & 0x7fffffff) == 0:
+            return "0"
+        oa = (~a & 0xffffffff) if a >> 31 else a | 0x80000000
+        ob = (~b & 0xffffffff) if b >> 31 else b | 0x80000000
+        return str(abs(oa-ob))
+    rows = [summary.rstrip(), "", "CONFIGURATION",
+            json.dumps(info, indent=2, ensure_ascii=False), "",
+            "TRANSACTION ERRORS (all)", *result["transaction_errors"], "",
+            "DETAIL (all valid beats of every stream; NA means absent)"]
+    columns = ["index", "expected_address"]
+    for name in STREAM_LOGS:
+        columns += [name + "_cycle", name + "_hex"]
+    columns += ["model_hex", "standard_hex", "target_match", "write_value", "standard_value",
+                "abs_model_C", "abs_write_C", "ULP_model_C", "ULP_write_C"]
+    rows.append("\t".join(columns))
+    count = max([len(expected), len(standard), *[len(v) for v in streams.values()]])
+    target = expected if result["reference"] == "cmodel" else standard
+    for i in range(count):
+        fields = [str(i), hx(OUTPUT_BASE + i) if i < len(target) else "NA"]
+        for stream in streams.values():
+            cycle, value = stream[i] if i < len(stream) else (None, None)
+            fields += [str(cycle) if cycle is not None else "NA", hx(value)]
+        model = expected[i] if i < len(expected) else None
+        std = standard[i] if i < len(standard) else None
+        got = streams["write_data"][i][1] if i < len(streams["write_data"]) else None
+        status = "extra" if i >= len(target) else "missing" if got is None else "yes" if got == target[i] else "no"
+        fields += [hx(model), hx(std), status, val(got), val(std), error(model, std),
+                   error(got, std), ulp(model, std), ulp(got, std)]
+        rows.append("\t".join(fields))
+    report = "\n".join(rows) + "\n"
+    (work / "bitmatch.txt").write_text(report, encoding="utf-8")
+    checker_report_path(Path(__file__).with_name("bitmatch.txt")).write_text(report, encoding="utf-8")
+
+
+def parse_arguments() -> argparse.Namespace:
+    ap = argparse.ArgumentParser(description=f"{CASE} FP32 bitmatch",
+                                 formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+    ap.add_argument("root", nargs="?", help="重放已有运行目录；省略则检查公共流程的本次输出")
+    ap.add_argument("--run", action="store_true", help="在独立目录生成输入、装配、仿真并检查")
+    ap.add_argument("--run-dir", type=Path)
+    ap.add_argument("--c-model-root", type=Path,
+                    default=os.environ.get("U2CHIP_CMODEL_ROOT") or ROOT / "app" / "c_model",
+                    help="C 模型目录；命令参数优先于 U2CHIP_CMODEL_ROOT，再取工作区默认目录")
+    ap.add_argument("-simulator", "--simulator", choices=["iverilog", "verilator"],
+                    default="iverilog", help="仿真后端，与 L1 默认一致")
+    ap.add_argument("-defineHW", dest="define_hw", action="append", default=[],
+                    help="硬件宏，可重复；WAVE_VCD_DISABLE 显式选择无波形镜像")
+    ap.add_argument("--distribution", choices=["regular", "random"], default="regular",
+                    help="输入分布")
+    ap.add_argument("--seed", type=int, default=20261102, help="随机输入种子")
+    ap.add_argument("--n", type=int, default=64, help="输入项数")
+    ap.add_argument("--reference", choices=["cmodel", "standard"], default="cmodel",
+                    help="UPU 输出逐位比较的参考；同时报告模型与标准 C 的差异")
+    ap.add_argument("--no-perf", action="store_true", help="省略性能明细输出")
+    args = ap.parse_args()
+    if args.run and args.root:
+        ap.error("--run 创建新运行，不能同时指定历史重放目录")
+    if args.run and not 1 <= args.n <= 512:
+        ap.error("本例支持 n=1..512")
+    return args
+
+
+def prepare_run(args: argparse.Namespace, model: Path) -> tuple[Path, dict]:
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    work = (args.run_dir or ROOT / "run/compiler-ai/aihot" / CASE / stamp).resolve()
+    work.mkdir(parents=True, exist_ok=False)
+    (work / "run/in").mkdir(parents=True)
+    (work / "run/out").mkdir(parents=True)
+    a, b = inputs(args.n, args.distribution, args.seed)
+    write_hex(work / "run/in/a.hex", a)
+    write_hex(work / "run/in/b.hex", b)
+    write_hex(work / "run/in/udm_mb0_init.hex", a + [0] * (1024 - len(a)))
+    write_hex(work / "run/in/udm_mb1_init.hex", b + [0] * (1024 - len(b)))
+    info = {"case": CASE, "writeback_profile": WRITEBACK_PROFILE, "n": args.n,
+            "output_bank": 2, "output_offset": 0, "implementation_profile": "three_v1", "upt_count": 3, "heavy_count": 2,
+            "distribution": args.distribution, "seed": args.seed,
+            "c_model_root": str(model), "model": "cbb_alul_ops_r0p4, RNE",
+            "simulator": args.simulator, "define_hw": args.define_hw}
+    (work / "inputs.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
+    save_case_sources(work)
+    return work, info
+
+
+def print_and_save(work: Path, info: dict, result: dict, expected: list[int],
+                   standard: list[int], streams: dict, show_perf: bool) -> None:
+    report = io.StringIO()
+    with redirect_stdout(report):
+        print_report(result, work, show_perf=show_perf)
+    write_bitmatch_txt(work, info, result, expected, standard, streams, report.getvalue())
+    if "implementations" in result:
+        lines = ["", "MEDM / FULL DETAILS (all accepted UDM writes)",
+                 "implementation\tindex\tcycle\tactual_hex\tcmodel_hex\tstandard_hex"]
+        for item in result["implementations"][1:]:
+            for row in item["rows"]:
+                hx=lambda x: "NA" if x is None else f"{x:08x}"
+                lines.append(f"{item['label']}\t{row['index']}\t{row['cycle']}\t{hx(row['actual'])}\t{hx(row['cmodel'])}\t{hx(row['standard'])}")
+        suffix="\n".join(lines)+"\n"
+        for report_path in (work/"bitmatch.txt",checker_report_path(Path(__file__).with_name("bitmatch.txt"))):
+            with report_path.open("a",encoding="utf-8") as output:
+                output.write(suffix)
+    (work / "result.json").write_text(json.dumps(result, indent=2, ensure_ascii=False,
+                                                 allow_nan=False) + "\n", encoding="utf-8")
+    print(report.getvalue(), end="")
+
+
+def save_failure(work: Path | None, error: Exception, *, save_run: bool) -> None:
+    summary = (f"Run: {work}\nERROR: {error}\n\n=== SUMMARY ===\n"
+               "bit_match     : N/A\nbit_mismatch  : N/A\nextra_beats   : N/A\n"
+               "missing_beats : N/A\nRESULT        : FAIL\n")
+    if save_run and work is not None and work.is_dir():
+        (work / "bitmatch.txt").write_text(summary, encoding="utf-8")
+        result = {"case": CASE, "writeback_profile": WRITEBACK_PROFILE, "pass": False, "error": str(error),
+                  "checker_source": str(Path(__file__).resolve())}
+        (work / "result.json").write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n",
+                                           encoding="utf-8")
+    checker_report_path(Path(__file__).with_name("bitmatch.txt")).write_text(summary, encoding="utf-8")
+    print(summary, end="")
+
+
+def variant_specs(n: int) -> list[dict]:
+    """每套完整实现独立分组；UPT2 以原始下标顺序拼接各路输出。"""
+    number = int(CASE[2:4])
+    if number == 1:
+        medm = [dict(count=n, bank=2, port=2, address_di=10, data_di=9)]
+    elif number == 2:
+        medm = [dict(count=n, bank=4, port=4, address_di=10, data_di=9)]
+    elif number == 3:
+        medm = [dict(count=n, bank=4, port=4, address_di=12, data_di=11)]
+    else:
+        medm = [dict(count=n, bank=4, port=4, address_di=14, data_di=13)]
+    lanes = 4 if number <= 2 else 2
+    full = []
+    for lane in range(lanes):
+        start, end = n * lane // lanes, n * (lane + 1) // lanes
+        if start == end:
+            continue
+        if number <= 2:
+            address, data = 8 + 2 * lane, 1 + 2 * lane
+        elif number == 3:
+            address, data = 10 + 4 * lane, 3 + 4 * lane
+        else:
+            address, data = 1 + 4 * lane, 9 + 4 * lane
+        full.append(dict(count=end-start, bank=8+lane, port=8+lane,
+                         address_di=address, data_di=data, indices=list(range(start,end))))
+    medm_u = (2, 2, 3, 4)[number - 1]
+    full_u = 2 * len(full) if number <= 2 else 4 * len(full)
+    return [
+        dict(label="Medm / UPT1", prefix="upt1_", specs=medm,
+             heavy_count=0, medm_count=medm_u, upu_count=medm_u, alu_count=2 * medm_u, lanes=1),
+        dict(label="Full / UPT2", prefix="upt2_", specs=full,
+             heavy_count=full_u // 2, medm_count=full_u // 2, upu_count=full_u,
+             alu_count=full_u // 2 + full_u, lanes=len(full)),
+    ]
+
+
+def check_variants(work: Path, info: dict, expected: list[int], standard: list[int],
+                   reference_name: str) -> list[dict]:
+    target = expected if reference_name == "cmodel" else standard
+    n, number = info["n"], int(CASE[2:4])
+    lanes, banks = (4, 2) if number == 1 else (4, 1) if number == 2 else (2, 2) if number == 3 else (2, 3)
+    for bank in range(2 if number <= 3 else 3):
+        original = read_hex(work / f"run/in/udm_mb{bank}_init.hex")
+        copied = read_hex(work / f"run/in/upt1_udm_mb{bank}_init.hex")
+        if copied != original:
+            raise ValueError(f"UPT1 bank{bank} 原始输入与 Heavy 不同")
+    for lane in range(lanes):
+        start, end = n*lane//lanes, n*(lane+1)//lanes
+        for bank in range(banks):
+            original = read_hex(work / f"run/in/udm_mb{bank}_init.hex")
+            copied = read_hex(work / f"run/in/upt2_udm_mb{lane*banks+bank}_init.hex")
+            if len(copied) != 1024 or copied[:end-start] != original[start:end]:
+                raise ValueError(f"UPT2 第{lane}路 bank{bank} 原始输入下标不符")
+    results = []
+    for config in variant_specs(n):
+        specs, prefix = config["specs"], config["prefix"]
+        cursor, groups = 0, []
+        for spec in specs:
+            indices = spec.get("indices", list(range(cursor, cursor+spec["count"])))
+            groups.append([target[i] for i in indices])
+            cursor += spec["count"]
+        wb = inspect_output(work, specs, groups, beats, prefix=prefix)
+        actual = wb["write_stream"]
+        mismatch = [(i, f"{e:08x}", f"{v:08x}")
+                    for i, (e, (_,v)) in enumerate(zip(target,actual)) if e != v]
+        passed = wb["pass"] and not mismatch and len(actual) == n
+        uctl = work / f"run/out/{prefix}uctl_inst.log"
+        start = next((int(s.split()[0]) for s in uctl.read_text().splitlines()
+                      if s.strip() and not s.lstrip().startswith("#")),None) if uctl.is_file() else None
+        end = wb["write_last_cycle"] if passed else None
+        delay = end-start if end is not None and start is not None else None
+        cycles = sorted(c for c,_ in actual)
+        lane_ii = []
+        for group in wb["write_groups"]:
+            gaps = [b[0]-a[0] for a,b in zip(group,group[1:])]
+            lane_ii.append(gaps[0] if gaps and len(set(gaps))==1 else None)
+        net = ((cycles[-1]-cycles[0]+1)/len(cycles) if config["lanes"]>1 else
+               (cycles[-1]-cycles[0])/(len(cycles)-1) if len(cycles)>1 else None) if passed and cycles else None
+        result = dict(config, expected=n, actual=len(actual), pass_=passed,
+                      bit_match=min(n,len(actual))-len(mismatch), mismatches=len(mismatch),
+                      extra_beats=wb["extra_beats"], missing_beats=wb["missing_beats"],
+                      transaction_errors=wb["errors"],write_mismatches=mismatch,
+                      upu_count=config["upu_count"], heavy_count=config["heavy_count"],
+                      medm_count=config["medm_count"], alu_count=config["alu_count"],
+                      input_num=n, net_throughput=net,
+                      per_alu_ii=net * config["alu_count"] if net is not None and config["alu_count"] > 0 else None,
+                      lane_fixed_ii=lane_ii,e2e_start_cycle=start,e2e_end_cycle=end,
+                      e2e_delay=delay,e2e_throughput=delay/n if delay is not None else None,
+                      max_abs_write_error_vs_standard=max(
+                          (abs(f32(v)-f32(s)) for (_,v),s in zip(actual,standard)),default=0),
+                      upu_standard_bit_differences=sum(v!=s for (_,v),s in zip(actual,standard)),
+                      rows=[dict(index=i,cycle=c,actual=v,cmodel=expected[i] if i<n else None,
+                                 standard=standard[i] if i<n else None) for i,(c,v) in enumerate(actual)],
+                      writeback={k:v for k,v in wb.items() if k not in ("write_stream","write_groups")})
+        result["pass"] = result.pop("pass_")
+        results.append(result)
+    return results
+
+
+def print_three_report(result: dict, work: Path, show_perf: bool) -> None:
+    print(f"{CASE}：{CASE_DESCRIPTION}，Heavy/Medm/Full 三套完整 UDM 写回")
+    print(f"root           : {work}")
+    print(f"运行方式       : {result['execution_mode']}")
+    print(f"reference      : {result['reference']}；标准 C 误差单独报告")
+    for item in result["implementations"]:
+        print()
+        if show_perf:
+            print(f"=== PERFORMANCE ({item['label']}) ===")
+            print("dtype          : fp32")
+            print(f"alu count      : {item['alu_count']} ({item['heavy_count']} Heavy + {item['medm_count']} Medm; {item['upu_count']} UPU cores)")
+            if item["label"].startswith("Full"):
+                count=item["upu_count"]//2
+                print(f"核型与分工     : {count} Heavy + {count} Medm，{item['lanes']}路计算/访存")
+            else:
+                core="Medm" if item["label"].startswith("Medm") else "Heavy"
+                print(f"核型与分工     : {core}核心数据流，核数包含地址辅助核")
+            print(f"input num      : {item['input_num']} (本例原始输入工作量)")
+            print(f"net throughput : {format_throughput(item['net_throughput'],'cyc/result')}")
+            print(f"per-alu ii     : {format_throughput(item.get('per_alu_ii'),'alu*cyc/result')}")
+            print("统计口径       : 单路为相邻有效结果平均间隔；并行路为有效写数据窗拍数/完整结果数")
+            intervals=item.get("lane_fixed_ii",[item.get("compute_fixed_ii")])
+            print("各路固定间隔   : "+", ".join(str(x) if x is not None else "N/A" for x in intervals))
+            for field, key in (("e2e start","e2e_start_cycle"),("e2e end","e2e_end_cycle"),("e2e delay","e2e_delay")):
+                value=item[key]
+                endpoint = " (UCTL 复位后首指令)" if key=="e2e_start_cycle" else " (最后一笔业务写地址/数据被接受)" if key=="e2e_end_cycle" else " cycles"
+                print(f"{field:15}: {value if value is not None else 'N/A'}{endpoint}")
+            print(f"e2e throughput : {format_throughput(item['e2e_throughput'],'cyc/input')} (delay / input num)")
+        print(f"bitmatch       : {item['bit_match']}/{item['expected']}；{'PASS' if item['pass'] else 'FAIL'}")
+        print(f"标准 C 位差异  : {item['upu_standard_bit_differences']}")
+        print(f"标准 C 最大误差: {item['max_abs_write_error_vs_standard']:.9g}")
+        for error in item["transaction_errors"][:8]:
+            print(f"  {error}")
+    print("\n=== SUMMARY ===")
+    for field, key in (("bit_match","bit_match"),("bit_mismatch","mismatches"),
+                       ("extra_beats","extra_beats"),("missing_beats","missing_beats")):
+        print(f"{field:14}: {result[key]}")
+    print(f"RESULT        : {'PASS' if result['pass'] else 'FAIL'}")
+
+
+def add_variants(work: Path, info: dict, result: dict, expected: list[int],
+                 standard: list[int], reference_name: str) -> None:
+    if info.get("implementation_profile") != "three_v1":
+        return
+    heavy = dict(result, label="Heavy / UPT0")
+    variants = check_variants(work, info, expected, standard, reference_name)
+    result["implementations"] = [heavy,*variants]
+    for field in ("bit_match","mismatches","extra_beats","missing_beats"):
+        result[field] = sum(item[field] for item in result["implementations"])
+    result["transaction_errors"] = [f"{item['label']}: {err}"
+                                    for item in result["implementations"] for err in item["transaction_errors"]]
+    result["pass"] = all(item["pass"] for item in result["implementations"])
+
+
+def main() -> int:
+    args = parse_arguments()
+    model = args.c_model_root.expanduser().resolve()
+    replay = not args.run and bool(args.root or args.run_dir)
+    work = None
+    save_run = False
+    try:
+        # 只有显式 --run 才准备输入并启动装配/仿真；默认入口读取公共流程的本次产物。
+        if args.run:
+            work, info = prepare_run(args, model)
+            save_run = True
+            simulate(work, args.n, args.simulator, args.define_hw)
+        elif replay:
+            work = (args.run_dir or Path(args.root)).resolve()
+            info = json.loads((work / "inputs.json").read_text(encoding="utf-8"))
+        else:
+            work, info = public_run(model)
+            save_run = True
+        a, b = read_inputs(work, info)
+        save_run = True
+        streams = {name: beats(work / "run/out" / log) for name, log in STREAM_LOGS.items()}
+
+        # 历史重放使用该运行已保存的独立参考，保留其原源码和模型身份。
+        if replay:
+            expected = read_hex(work / "run/out/cmodel.hex")
+            standard = read_hex(work / "run/out/standard.hex")
+        else:
+            expected, standard = reference(model, work, a, b, info["n"])
+        if len(expected) != info["n"] or len(standard) != info["n"]:
+            raise ValueError("独立参考项数与本次规模不符")
+
+        target = expected if args.reference == "cmodel" else standard
+        result = check_function(work, target, streams)
+        result.update(compute_performance(work, info, streams, result["pass"]))
+        result.update(compare_standard(expected, standard, streams))
+        result.update({"case": CASE, "writeback_profile": WRITEBACK_PROFILE, "reference": args.reference,
+                       "checker_source": str(Path(__file__).resolve()),
+                       "write_address_log": STREAM_LOGS["write_address"], "write_data_log": STREAM_LOGS["write_data"],
+                       "execution_mode": "历史重放：使用原运行输入、独立参考和日志，未重新仿真"
+                                         if replay else "本次独立装配与仿真" if args.run
+                                         else "检查公共流程的本次装配与仿真产物"})
+        add_variants(work, info, result, expected, standard, args.reference)
+        print_and_save(work, info, result, expected, standard, streams, not args.no_perf)
+        return 0 if result["pass"] else 1
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+        save_failure(work, error, save_run=save_run)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

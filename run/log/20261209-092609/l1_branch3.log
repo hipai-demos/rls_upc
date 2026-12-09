@@ -1,0 +1,78 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: l1_branch3
+
+@ 2. compiling sw 
+cp ./app/l1_branch3/l1_branch3.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/l1_branch3/ref_out.hex ./run/out/ref_out.hex
+./app/l1_branch3/l1_branch3_check.py
+C reference    : <rls_upc>/app/l1_branch3/l1_branch3.c (本次原始输入，直接调用branch3)
+=== l1_branch3 (Heavy / UPT0) ===
+比较范围：32项输出及两个返回；日志请求、配对、接受、范围、前缀与静默另行检查
+bit_match     : 34
+bit_mismatch  : 0
+CHANNEL_RESULT: PASS
+=== PERFORMANCE (Heavy / UPT0) ===
+dtype          : int32
+alu count      : 3 (3 Heavy + 0 Medm; 3 UPU cores)
+input num      : 17 (W，含停止项)
+source reads   : 26 (M，含有限预读)
+output num     : 15
+e2e start      : 0 (UCTL首条指令)
+e2e end        : 85 (DSW源端最后返回对接受)
+e2e delay      : 85 cycles
+e2e throughput : 5 cyc/input
+net throughput : 1.071428571 cyc/output
+per-alu ii     : 3.214285714 alu*cyc/output
+ordinary output interval : 1 cyc/output
+steady commit interval : 1 cyc/input
+quiet cycles   : 381 (日志可见静默)
+
+=== l1_branch3 (Medm / UPT1) ===
+比较范围：32项输出及两个返回；日志请求、配对、接受、范围、前缀与静默另行检查
+bit_match     : 34
+bit_mismatch  : 0
+CHANNEL_RESULT: PASS
+=== PERFORMANCE (Medm / UPT1) ===
+dtype          : int32
+alu count      : 8 (0 Heavy + 4 Medm; 4 UPU cores)
+input num      : 17 (W，含停止项)
+source reads   : 24 (M，含有限预读)
+output num     : 15
+e2e start      : 0 (UCTL首条指令)
+e2e end        : 66 (DSW源端最后返回对接受)
+e2e delay      : 66 cycles
+e2e throughput : 3.882352941 cyc/input
+net throughput : 1.071428571 cyc/output
+per-alu ii     : 8.571428571 alu*cyc/output
+ordinary output interval : 1 cyc/output
+steady commit interval : 1 cyc/input
+quiet cycles   : 400 (日志可见静默)
+
+=== SUMMARY ===
+bit_match     : 68
+bit_mismatch  : 0
+RESULT: PASS
+日志证据不包含无目的日志的逐目的接受、物理RAM写沿或内部FIFO全空。
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 2.5s  ; 5-check result: 0.3s  total: 2.8s
+check result: PASS
+

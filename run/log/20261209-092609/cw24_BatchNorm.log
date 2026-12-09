@@ -1,0 +1,42 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw24_BatchNorm
+
+@ 2. compiling sw 
+cp ./app/cw24_BatchNorm/cw24_BatchNorm.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw24_BatchNorm/ref_out.hex ./run/out/ref_out.hex
+./app/cw24_BatchNorm/cw24_BatchNorm_check.py
+g0 n=32 desc=C160 x=C357..388 d=C373..404 p=C383..414 q=C388..419 first_pair=C403 last_commit=C435 desc_e2e=275 body_e2e=78 max_ii=1
+g1 n=64 desc=C495 x=C692..755 d=C708..771 p=C718..781 q=C723..786 first_pair=C738 last_commit=C802 desc_e2e=307 body_e2e=110 max_ii=1
+g2 n=33 desc=C830 x=C1027..1059 d=C1043..1075 p=C1053..1085 q=C1058..1090 first_pair=C1073 last_commit=C1106 desc_e2e=276 body_e2e=79 max_ii=1
+g3 n=1 desc=C1165 x=C1362..1362 d=C1378..1378 p=C1388..1388 q=C1393..1393 first_pair=C1408 last_commit=C1409 desc_e2e=244 body_e2e=47 max_ii=—
+g4 n=0 desc=C1500 no x reads or writes
+g5 n=-3 desc=C1835 no x reads or writes
+H0/H1/M5 park=[2159, 2159, 2159] quiet_to_SIMEND=25 cycles
+MB2 commits inferred from ready, paired p1 writes and exclusive static UDM routes
+d=130/130 p_audit=130/130 q=130/130 y=130/130 bit-exact to ordered C
+frames=6 start_intervals=[335, 335, 335, 335, 335] batch_e2e=1249 SIMEND=C2184 max_ii=1
+alu_II=4 ALU·cycles/result (2 Heavy + 1 Medm)
+RESULT          : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 11.2s  ; 5-check result: 0.2s  total: 11.4s
+check result: PASS
+

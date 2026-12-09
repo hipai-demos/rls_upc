@@ -1,0 +1,53 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw06_BFS
+
+@ 2. compiling sw 
+cp ./app/cw06_BFS/cw06_BFS.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp uasm_ref ref_out1.hex
+cp uasm_ref ref_out0.hex
+cp ./app/cw06_BFS/ref_out.hex ./run/out/ref_out.hex
+./app/cw06_BFS/cw06_BFS_check.py
+=================================== 
+case: cw06_BFS
+root: <rls_upc>
+result: dsw_di1.log vs ref_out.hex: 4/4 matched, 4 observed
+=== PERFORMANCE (dsw_di1.log) ===
+input num      : 4
+net throughput : 31.67 cyc/result
+e2e start      : cyc=0
+e2e end        : cyc=111
+e2e delay      : 111 cycles
+e2e throughput : 27.75 cyc/input
+=== SUMMARY ===
+input num      : 4
+output num     : 4
+compared words : 4
+bit_match     : 4
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+===================================
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 1.2s  ; 5-check result: 0.0s  total: 1.3s
+check result: PASS
+

@@ -1,0 +1,61 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw19_MaxPool
+
+@ 2. compiling sw 
+cp ./app/cw19_MaxPool/cw19_MaxPool.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw19_MaxPool/ref_out.hex ./run/out/ref_out.hex
+./app/cw19_MaxPool/cw19_MaxPool_check.py
+UCTL IRAM=27/1024 SIMEND=C461
+DSW IRAM=15/1024 static_routes={26: 0, 27: 1, 28: 2, 8: 20, 9: 21, 2: 8}
+H0 CP=201/1024 DP=49/1024 CNT0_starts=11 OFG_execs=0
+H1 CP=150/1024 DP=12/1024 CNT0_starts=9 OFG_execs=21 G3_R11ADD_emit=105
+M4 IRAM=211/1024 direct_targets=[3, 17, 19, 43, 45, 56, 70, 74, 80, 85, 93, 105, 108, 123] CNT0_starts=14
+group=0 n=16 k=2 stride=2 input_reads=16 read_requests=8 maxima=8 first=48 first_max_pair=62 last_max_pair=69 count_commit=71 e2e=23 read_II=1 result_gaps=[1] intervals=7 planned_II=1
+group=1 n=18 k=3 stride=2 input_reads=17 read_requests=17 maxima=8 first=79 first_max_pair=97 last_max_pair=111 count_commit=113 e2e=34 read_II=1 result_gaps=[2] intervals=7 planned_II=2
+group=2 n=5 k=1 stride=2 input_reads=3 read_requests=3 maxima=3 first=121 first_max_pair=134 last_max_pair=136 count_commit=138 e2e=17 read_II=1 result_gaps=[1] intervals=2 planned_II=1
+group=3 n=2 k=3 stride=1 input_reads=0 maxima=0 count_commit=148
+group=4 n=4 k=0 stride=1 input_reads=0 maxima=0 count_commit=158
+group=5 n=4 k=2 stride=0 input_reads=0 maxima=0 count_commit=168
+group=6 n=64 k=2 stride=2 input_reads=64 read_requests=32 maxima=32 first=176 first_max_pair=190 last_max_pair=221 count_commit=223 e2e=47 read_II=1 result_gaps=[1] intervals=31 planned_II=1
+group=7 n=65 k=3 stride=2 input_reads=65 read_requests=65 maxima=32 first=231 first_max_pair=249 last_max_pair=311 count_commit=313 e2e=82 read_II=1 result_gaps=[2] intervals=31 planned_II=2
+group=8 n=67 k=5 stride=3 input_reads=65 read_requests=65 maxima=21 first=321 first_max_pair=342 last_max_pair=402 count_commit=404 e2e=83 read_II=1 result_gaps=[3] intervals=20 planned_II=3
+group=9 n=1 k=1 stride=1 input_reads=1 read_requests=1 maxima=1 first=412 first_max_pair=425 last_max_pair=425 count_commit=427 e2e=15 read_II=1 result_gaps=[] intervals=0 planned_II=1
+group=10 n=0 k=2 stride=2 input_reads=0 maxima=0 count_commit=437
+whole first_MRA=48 last_commit=437 e2e=389 total_reads=231 total_requests=191
+write_bitmatch=116/116 extra_beats=0 missing_beats=0 stalled_business_beats=0 SIMEND=1 last_commit=C437 last_park=C436 quiet_cycles=24
+=== PERFORMANCE (16 inputs, k=2, stride=2 / UPT0) ===
+dtype           : int32
+core            : Mixed/UPT0
+alu count       : 4 (H0 dual-AGU; M4 block max; H1 gate/OFG merge/count)
+input num       : 16
+net throughput  : 1 cyc/result (representative)
+per-alu ii      : 4 alu*cyc/result
+e2e delay       : 23 cyc (first MRA to final out_n commit)
+e2e throughput  : 1.438 cyc/input
+=== SUMMARY ===
+bit_match       : 116
+bit_mismatch    : 0
+RESULT          : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 2.5s  ; 5-check result: 0.1s  total: 2.7s
+check result: PASS
+

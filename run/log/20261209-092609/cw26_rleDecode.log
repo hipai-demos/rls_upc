@@ -1,0 +1,49 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw26_rleDecode
+
+@ 2. compiling sw 
+cp ./app/cw26_rleDecode/cw26_rleDecode.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp uasm_ref cw26_rleDecode_parameters.txt
+cp ./app/cw26_rleDecode/ref_out.hex ./run/out/ref_out.hex
+./app/cw26_rleDecode/cw26_rleDecode_check.py
+IRAM uctl=31/1024 dsw=15/1024 upu4=103/1024 upu5=92/1024 upu6=70/1024 upu7=78/1024 heav_cp=90/1024 heav_dp=6/1024
+Native max direct target=102, START=C24, SIMEND=C248
+P=8 O=12: C bitmatch=12/12, seed writes=5, paired writes=18, extra_beats=0 missing_beats=0
+timing first_count=88 last_seed_commit=169 first_output_commit=211 last_output_commit=222 return_commit=224
+end_to_end=134 cycles to_return=136 cycles scan_II=10 (bound 6) output_II=1 (bound 1)
+=== PERFORMANCE (UPT0) ===
+dtype          : int32
+core           : Mixed/UPT0
+alu count      : 9 (1 Heavy + 4 Medm; 5 UPU cores)
+input num      : 12
+net throughput : 1 cyc/result
+per-alu ii     : 9 alu*cyc/result
+e2e delay      : 134 cyc
+e2e throughput : 11.17 cyc/input
+=== SUMMARY ===
+bit_match      : 12
+bit_mismatch   : 0
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 1.5s  ; 5-check result: 0.1s  total: 1.6s
+check result: PASS
+

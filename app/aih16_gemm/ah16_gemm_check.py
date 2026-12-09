@@ -1,63 +1,33 @@
 #!/usr/bin/env python3
-"""ah16_gemm FP32 运行与检查，模型源码根目录由参数或环境提供。
-
-所有有效输出均参与 bitmatch；标准 C 单独给出误差，不以容差放宽 bitmatch。
-
-修订 2026-11-05：M=N=8、K=16，完整检查两路共64项。
-修订 2026-11-05：模型默认目录迁至 app/c_model，保留参数和环境变量覆盖。
-修订 2026-11-02：接入 run_all.py，模型目录默认取环境配置或工作区 c_model。
-修订 2026-11-02：后端和波形选择沿用 L1 的 -simulator、-defineHW 参数语义。
-修订 2026-11-02：终端采用 L1 的 bitmatch、PERFORMANCE、SUMMARY 字段，供 regression 汇总。
-修订 2026-11-03：按用户要求改为16x16x16，单UPT启动一次、两路各8列，完整核对256项。
-修订 2026-11-03：无参数读取公共流程的实际矩阵与输出；--run 保留独立输入。
-修订 2026-11-03：按用户澄清删除额外核验回读，完成与计时端点为最终业务写口握手。
-修订 2026-11-05：net 按完整乘积数归一化，与端到端统计统一使用 cyc/product。
+"""AH16 INT32, 8×8×16. 正式入口读取本次公共运行，--run 在专属目录装配并运行。
+修订 2026-12-02，Codex：独立整数 C，四列最终写对与设备回读，分开统计稳态和冷启动。
+标量 FP32 检查器、修订和原 bitmatch 保存在 bak。
 """
 from __future__ import annotations
-import prog_hex
 
-import atexit
 import argparse
-import ctypes as ct
-import datetime as dt
-import importlib.util
+import ctypes
+from datetime import datetime
+import hashlib
 import json
-import math
 import os
 from pathlib import Path
 import random
 import re
-import struct
-import subprocess
 import shutil
-import tempfile
+import subprocess
 import sys
+import tempfile
 
-def _scratch(name):
-    base = Path(tempfile.mkdtemp(prefix="u2-"))
-    atexit.register(shutil.rmtree, base, True)
-    return base / str(name)
-
-def _release_or_repo_root() -> Path:
-    here = Path(__file__).resolve()
-    for p in (here.parent, *here.parents):
-        if (p / "run_all.py").is_file() and (p / "run").is_dir():
-            return p
-    return here.parents[2]
-
-ROOT = _release_or_repo_root()
-SOURCES = ["alu_int.c", "alu_rtl_fp.c", "alu_ieee.c", "alu_sfu.c"]
+HERE = Path(__file__).resolve().parent
+ROOT = next(p for p in HERE.parents if (p / "run_all.py").is_file())
 CASE = "ah16_gemm"
-WRITEBACK_PROFILE = "udm_write_only_v2"
-GEMM_M = GEMM_N = 8
-GEMM_K = 16
-OUTPUTS = GEMM_M * GEMM_N
-PRODUCTS = OUTPUTS * GEMM_K
-PIPE_COLS = GEMM_N // 2
-PIPE_DOTS = GEMM_M * PIPE_COLS
-TILE_COUNT = 1
-TABLE_START = 512
-BANK_WORDS = 1024
+DEFINE = "ah16_gemm_fp32"
+ARCH = "int32_tpu_four_row_feedback"
+M, N, K = 8, 8, 16
+OUTPUTS, MACS = M * N, M * N * K
+MASK = 0xffffffff
+MODEL_END = ">> Simulation End"
 
 
 def inspect_output(work: Path, specs: list[dict], targets: list[list[int]],
@@ -70,7 +40,8 @@ def inspect_output(work: Path, specs: list[dict], targets: list[list[int]],
            for spec, target in zip(specs, targets)):
         raise ValueError("输出布局与独立参考项数不符")
     errors, counts = [], {}
-    route_words = prog_hex.words(work, "dsw", upt=0)[:14]
+    route_words = [int(x, 16) for x in (work / "run/in/dsw_iram_init.hex").read_text(
+        encoding="utf-8").split()][:14]
     route = 0
     if len(route_words) != 14:
         errors.append("DSW 静态路由镜像不足14字")
@@ -150,399 +121,376 @@ def inspect_output(work: Path, specs: list[dict], targets: list[list[int]],
     }
 
 
-def u32(x: float) -> int:
-    return struct.unpack("<I", struct.pack("<f", x))[0]
+def need(condition, message):
+    if not condition:
+        raise ValueError(message)
 
 
-def f32(x: int) -> float:
-    return struct.unpack("<f", struct.pack("<I", x))[0]
+def write_words(path, words):
+    path.write_text("".join(f"{v & MASK:08x}\n" for v in words), encoding="ascii")
 
 
-def write_hex(path: Path, data: list[int]) -> None:
-    path.write_text("".join(f"{v:08x}\n" for v in data), encoding="utf-8")
+def read_words(path):
+    return [int(word, 16) for word in path.read_text(encoding="ascii").split()]
 
 
-def read_hex(path: Path) -> list[int]:
-    return [int(x, 16) for x in path.read_text(encoding="utf-8").split()]
+def fixture(kind, seed):
+    if kind == "regular":
+        return [i % 17 - 8 for i in range(M*K)], [i % 7 - 3 for i in range(K*N)]
+    if kind == "random":
+        rng = random.Random(seed)
+        return [rng.getrandbits(32) for _ in range(M*K)], [rng.getrandbits(32) for _ in range(K*N)]
+    if kind == "last-k":
+        a, b = [0]*(M*K), [0]*(K*N)
+        for i in range(M):
+            a[i*K+K-1] = (0, -1, 3, 0x80000000, 0, 7, -11, 19)[i]
+        b[-N:] = [1, -1, 3, -7, 17, -31, 0x80000000, 0x7fffffff]
+        return a, b
+    edge = (0x80000000, 0xffffffff, 0x7fffffff, 0, 1, 0x80000001, 0x55555555)
+    a = [edge[(i*3+i//K) % len(edge)] for i in range(M*K)]
+    b = [edge[(i*5+i//N) % len(edge)] for i in range(K*N)]
+    return a, b
 
 
-def command(argv: list[str], cwd: Path, log: Path) -> None:
-    with log.open("w", encoding="utf-8") as out:
-        out.write("cwd: "+str(cwd)+"\n")
-        out.write("+ " + " ".join(map(str, argv)) + "\n")
-        out.flush()
-        result = subprocess.run(argv, cwd=cwd, stdout=out, stderr=subprocess.STDOUT,
-                                timeout=900)
-    if result.returncode:
-        raise RuntimeError(f"命令失败，见 {log}")
+def guard(bank, offset):
+    return 0xa5000000 + 1024*bank + offset
 
 
-def inputs(n: int, distribution: str, seed: int) -> tuple[list[int],list[int]]:
-    rng=random.Random(seed)
-    a=[u32((i%17-8)*0.125) for i in range(GEMM_M*GEMM_K)] if distribution=="regular" else [u32(rng.uniform(-2,2)) for _ in range(GEMM_M*GEMM_K)]
-    b=[u32((i%7-3)*0.125) for i in range(GEMM_K*GEMM_N)] if distribution=="regular" else [u32(rng.uniform(-2,2)) for _ in range(GEMM_K*GEMM_N)]
-    return a,b
-
-def reference(model: Path, work: Path, a: list[int], b: list[int],
-              n: int) -> tuple[list[int], list[int]]:
-    case_dir = Path(__file__).resolve().parent
-    so = work / "reference.so"
-    command(["/usr/bin/gcc", "-std=c11", "-O2", "-shared", "-fPIC",
-             "-fno-fast-math", "-ffp-contract=off", "-DAIHOT_NO_MAIN",
-             "-I", str(model / "include"), str(case_dir / f"{CASE}.c"),
-             str(case_dir / f"{CASE}_cmodel.c"),
-             *[str(model / "src" / src) for src in SOURCES], "-lm", "-o", str(so)],
-            work, work / "reference-build.log")
-    lib = ct.CDLL(str(so))
-    words = ct.c_uint32 * len(a)
-    aa, bb = words(*a), words(*b)
-    count = n
-    yy = (ct.c_uint32 * count)()
-    model_fn = lib.gemm_fp32_cmodel
-    model_fn.argtypes = [ct.c_int]*3+[ct.POINTER(ct.c_uint32)]*3
-    model_fn.restype = None
-    model_fn(GEMM_M,GEMM_N,GEMM_K,aa,bb,yy)
-    expected = list(yy)
-    standard_fn = lib.gemm_fp32
-    floats = ct.c_float * len(a)
-    fa, fb = floats(*map(f32, a)), floats(*map(f32, b))
-    fy = (ct.c_float * count)()
-    standard_fn.restype = None
-    standard_fn.argtypes = [ct.c_int]*3+[ct.POINTER(ct.c_float)]*3
-    standard_fn(GEMM_M,GEMM_N,GEMM_K,fa,fb,fy)
-    standard = list(ct.cast(fy, ct.POINTER(ct.c_uint32 * count)).contents)
-    write_hex(work / "run/out/cmodel.hex", expected)
-    write_hex(work / "run/out/standard.hex", standard)
-    return expected, standard
+def bank_images(a, b):
+    banks = [[guard(bank, off) for off in range(1024)] for bank in range(12)]
+    for i in range(M):
+        for k in range(K):
+            banks[k%4][16*(i//4)+4*(k//4)+i%4] = a[i*K+k] & MASK
+    for k in range(K):
+        for j in range(N):
+            banks[4+k%4][16*(j//4)+4*(k//4)+j%4] = b[k*N+j] & MASK
+    return banks
 
 
-def simulate(work: Path, n: int, simulator: str, define_hw: list[str]) -> None:
-    # 只复用公共 runner 的镜像名和尺寸；不调用其全局目录清空或硬件编译。
-    spec = importlib.util.spec_from_file_location("run_sim", ROOT / "run/scripts/run_sim.py")
-    mod = importlib.util.module_from_spec(spec)
-    import sys
-    sys.modules[spec.name] = mod
-    spec.loader.exec_module(mod)
-    # 用公共入口的宏打包和镜像命名规则，按显式参数选择相应模型。
-    hw_args = ["-case", CASE, "-simulator", simulator]
-    for name in define_hw:
-        hw_args.extend(["-defineHW", name])
-    args = mod.parse_args(hw_args)
-    tag = mod.hw_artifact_tag(None, args.define_hw)
-    if args.simulator == "verilator":
-        sim_binary = mod.verilator_bin_path(args.top, tag)
-        sim_command = [str(sim_binary)]
-    else:
-        sim_binary = mod.hw_vvp_path(args.top, tag)
-        sim_command = [mod.resolve_ivl_tool("vvp"), str(sim_binary)]
-    if not sim_binary.is_file():
-        raise FileNotFoundError(f"所选仿真程序不存在：{sim_binary}；请显式选择已有的后端和硬件宏")
-    if args.simulator == "verilator":
-        if not mod.native_sim_binary(sim_binary):
-            raise RuntimeError(f"仿真程序与当前操作系统不匹配：{sim_binary}")
-    else:
-        mod.check_vvp_host(sim_binary)
-    in_dir = work / "run/in"
-    for name in mod.HEX_NAMES:
-        path = in_dir / name
-        if not path.exists():
-            path.write_text("0\n" * mod.HEX_DEPTH, encoding="utf-8")
-    wrapper = work / "assemble.v"
-    wrapper.write_text(
-        'module UASM_run;\n'
-        '`include "./hw/test/u2chip/u2chip_configure.v"\n'
-        '`include "./hw/test/u2chip/u2chip_common.v"\n'
-        '`include "./sw/design/uasm/UASM_lib.v"\n'
-        f'`include "./app/aihot/{CASE}/{CASE}.v"\n'
-        'endmodule\n', encoding="utf-8")
-    binary = work / "uasm.vvp"
-    command(["/usr/bin/iverilog", "-g2012", "-I", str(ROOT), f"-DAIHOT_N={n}",
-             "-DAIHOT_EXTERNAL_INPUTS",
-             "-s", "UASM_run", "-o", str(binary), str(wrapper)], work, work / "assemble-build.log")
-    command(["/usr/bin/vvp", str(binary)], work, work / "assemble.log")
-    if "WAVE_VCD_DISABLE" not in args.define_hw:
-        command(sim_command,work,work/"simulation.log")
-    else:
-        # DrvFS逐周期日志较慢；只把本次临时输出放Linux目录，输入仍指向本run的原始hex。
-        with tempfile.TemporaryDirectory(prefix="codex_"+CASE+"_",dir="/tmp") as temporary:
-            sim_work=Path(temporary)
-            (sim_work/"run").mkdir()
-            (sim_work/"run/in").symlink_to(in_dir,target_is_directory=True)
-            out_dir=sim_work/"run/out"
-            out_dir.mkdir()
-            try:
-                command(sim_command,sim_work,work/"simulation.log")
-                if "Reached max sim time" in (work/"simulation.log").read_text(encoding="utf-8"):
-                    raise RuntimeError("模型达到全局时间上限，未由UCTL自主结束")
-            finally:
-                for p in out_dir.iterdir():
-                    base_name=p.name
-                    for prefix in ("upt1_","upt2_","upt3_"):
-                        if base_name.startswith(prefix):base_name=base_name[len(prefix):];break
-                    if p.is_file() and p.name==base_name and (base_name in {*[f"upu{x}_inst.log" for x in range(8)],"uctl_inst.log","dsw_inst.log"} or
-                                        base_name in {f"dsw_di{x}.log" for x in (0,1,2,3,4,5,6,7,8,9,10,12,14,15,20,21,22,23,30)} or
-                                        base_name in {f"dsw_do{x}.log" for x in (0,1,2,4,5,6,8,10,12,14,26,29,32,35)}):
-                        shutil.copyfile(p,work/"run/out"/p.name)
+def independent_c(source, a, b):
+    with tempfile.TemporaryDirectory(prefix="codex_ah16_c_") as tmp:
+        lib_path = Path(tmp) / "gemm.so"
+        subprocess.run(["/usr/bin/gcc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2",
+                        "-fPIC", "-shared", "-DAIHOT_NO_MAIN", str(source), "-o", str(lib_path)], check=True)
+        fn = ctypes.CDLL(str(lib_path)).gemm_int32
+        word = ctypes.c_int32
+        fn.argtypes = [ctypes.c_int]*3 + [ctypes.POINTER(word)]*3
+        fn.restype = None
+        output = (word*OUTPUTS)()
+        fn(M, N, K, (word*len(a))(*a), (word*len(b))(*b), output)
+        return [value & MASK for value in output]
 
 
-def beats(path: Path) -> list[tuple[int, int]]:
-    result = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        parts = line.split()
-        if not parts or parts[0].startswith("#"):
+def beats(path):
+    """保留本次监视器的绝对拍号。有效而不就绪属于本合同的供数/消费错误。"""
+    rows = []
+    length = 0
+    for line in path.read_text(encoding="ascii").splitlines():
+        if not line or line.startswith("#"):
             continue
-        if len(parts) != 4:
-            raise ValueError(f"无效输出行：{line}")
-        cycle, valid, data, ready = parts
+        cyc, valid, data, ready = line.split()
+        need(int(cyc) == length and valid in ("0","1") and ready in ("0","1"),
+             f"{path.name} 记录不连续或握手不确定，拍 {cyc}")
+        length += 1
         if valid == "1":
-            if ready != "1":
-                raise ValueError("本用例验收需要连续就绪，出现反压")
-            result.append((int(cycle), int(data, 16)))
-    return result
+            need(ready == "1", f"{path.name} 在 C{cyc} 出现反压")
+            rows.append((int(cyc), int(data, 16)))
+    need(length, f"{path.name} 无采样")
+    return rows
 
 
-
-ARCHITECTURE="single_upt_dual_mac_8x8x16"
-
-def groups_for(work: Path, tile: int, target):
-    base=work if (work/"run/out/ah16_parameters.txt").is_file() else work/f"tile{tile}"
-    log=(base/"simulation.log")
-    ok=log.is_file() and ">> Simulation End" in log.read_text(encoding="utf-8") and "Reached max sim time" not in log.read_text(encoding="utf-8")
-    indices = [[(tile*GEMM_M+q//PIPE_COLS)*GEMM_N+p*PIPE_COLS+q%PIPE_COLS
-                for q in range(PIPE_DOTS)] for p in range(2)]
-    specs = [dict(count=PIPE_DOTS,bank=4+p,port=8+p,address_di=2+4*p,data_di=3+4*p,
-                  indices=indices[p]) for p in range(2)]
-    wb = inspect_output(base, specs, [[target[i] for i in group] for group in indices],
-                        beats)
-    streams = wb["write_groups"]
-    uctl=base/"run/out/uctl_inst.log"
-    clocks=[int(s[0]) for line in uctl.read_text(encoding="utf-8").splitlines()
-            if (s:=line.split()) and s[0].isdigit()] if uctl.is_file() else []
-    summary = {k:v for k,v in wb.items() if k not in ("write_stream","write_groups")}
-    return streams,ok and wb["pass"],(wb["write_last_cycle"] if ok and wb["pass"] else None),summary
-
-def public_run(model: Path) -> tuple[Path, dict, list[int], list[int]]:
-    """公共入口已完成装配和仿真；读取实际镜像，调用本用例独立 C/cmodel。"""
-    public_root = Path.cwd().resolve()
-    if not (public_root / "run/in").is_dir() or not (public_root / "run/out").is_dir():
-        public_root = ROOT
-    parameters = [0x40, 0x0, 0x1, 0x2, 0x3, 0x8, 0x8, 0x10]
-    if len(parameters) != 8 or parameters != [OUTPUTS, 0, 1, 2, 3, GEMM_M, GEMM_N, GEMM_K]:
-        raise ValueError(f"ah16 本次装配参数不符：{parameters}")
-    n = parameters[0]
-    log = Path(os.environ.get("PUT_CASE_LOG") or public_root / "run/out/run_sim.log").resolve()
-    if not log.is_relative_to(public_root):
-        raise ValueError(f"模型日志不属于本次运行目录：{log}")
-    console = log.read_text(encoding="utf-8")
-    if ">> Simulation Start" not in console or ">> Simulation End" not in console or re.search(
-            r"%Error|FATAL|Assertion failed|readmem.*not found|Reached max sim time", console, re.IGNORECASE):
-        raise ValueError("本次模型未正常启动/结束或输入装载出错")
-
-    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-    work = _scratch(stamp)
-    work.mkdir(parents=True, exist_ok=False)
-    for relative in ("run/in", "run/out"):
-        shutil.copytree(public_root / relative, work / relative,
-                        ignore=shutil.ignore_patterns("*.vcd"))
-    shutil.copy2(log, work / "simulation.log")
-    case_dir = Path(__file__).resolve().parent
-    for name in ("ah16_gemm.c", "ah16_gemm_cmodel.c", f"{CASE}_check.py"):
-        shutil.copy2(case_dir / name, work / name)
-    images = {}
-    for index in [0,1,2,3]:
-        images[index] = prog_hex.words(work, "udm", upt=0, index=index)
-        if len(images[index]) != 1024:
-            raise ValueError(f"本次 UDM bank{index} 镜像长度应为 1024")
-    a = images[0][:GEMM_M * GEMM_K]
-    b = [images[1 + 2 * (j // PIPE_COLS)][(j % PIPE_COLS) * GEMM_K + k]
-         for k in range(GEMM_K) for j in range(GEMM_N)]
-    if images[2][:GEMM_M * GEMM_K] != a:
-        raise ValueError("GEMM 的 A 副本不一致")
-    for pipe, (a_base, b_base) in enumerate([(0x400, 0x800), (0x1000, 0x2000)]):
-        if (images[2 * pipe][TABLE_START:TABLE_START + PIPE_DOTS] !=
-                [a_base + (q // PIPE_COLS) * GEMM_K - 1 for q in range(PIPE_DOTS)]
-                or images[2 * pipe + 1][TABLE_START:TABLE_START + PIPE_DOTS] !=
-                [b_base + (q % PIPE_COLS) * GEMM_K - 1 for q in range(PIPE_DOTS)]):
-            raise ValueError("GEMM 地址表与 8x8x16 布局不符")
-    write_hex(work / "run/in/A.hex", a)
-    write_hex(work / "run/in/B.hex", b)
-    info = {"case": CASE, "writeback_profile": WRITEBACK_PROFILE, "n": n, "entry": "public",
-            "architecture": ARCHITECTURE, "M": GEMM_M, "N": GEMM_N, "K": GEMM_K,
-            "tile_count": TILE_COUNT, "tile_rows": GEMM_M, "macs": PRODUCTS,
-            "upt_count": 1, "heavy_count": 4, "medm_count": 4,
-            "input_source": "本次装配的 UDM bank 镜像",
-            "public_root": str(public_root), "public_log": str(log),
-            "c_model_root": str(model), "model": "cbb_alul_ops_r0p4, RNE"}
-    (work / "inputs.json").write_text(json.dumps(info, indent=2, ensure_ascii=False) + "\n",
-                                      encoding="utf-8")
-    try:
-        expected, standard = reference(model, work, a, b, n)
-    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
-        report = f"Run: {work}\nRESULT: FAIL before output comparison\n{error}\n"
-        (work / "bitmatch.txt").write_text(report, encoding="utf-8")
-        Path(__file__).with_name("bitmatch.txt").write_text(report, encoding="utf-8")
-        raise
-    print(f"case artifacts : {work}")
-    return work, info, expected, standard
+def equal(actual, expected, name):
+    need(len(actual) == len(expected), f"{name} 数量 {len(actual)}，应为 {len(expected)}")
+    for idx, (got, want) in enumerate(zip(actual, expected)):
+        need(got == want, f"{name}[{idx}] 实际 {got}，期望 {want}")
 
 
-def write_report(work,info,expected,standard,streams,finished,ends,errors,reference_name,show_perf,writebacks):
-    target=expected if reference_name=="cmodel" else standard
-    records=[];counts={};matches=bad=extra=missing=upu_std=0
-    offset=0;first=None;last=None
-    for tile in range(TILE_COUNT):
-        for pipe in range(2):
-            a=streams[tile][pipe]
-            counts[f"tile{tile}/pipe{pipe}"]=len(a)
-            extra+=max(0,len(a)-PIPE_DOTS);missing+=max(0,PIPE_DOTS-len(a))
-            for q in range(max(PIPE_DOTS,len(a))):
-                i=(tile*GEMM_M+q//PIPE_COLS)*GEMM_N+pipe*PIPE_COLS+q%PIPE_COLS if q<PIPE_DOTS else None
-                c,g=a[q] if q<len(a) else (None,None)
-                t=target[i] if i is not None else None
-                m=expected[i] if i is not None else None;s=standard[i] if i is not None else None
-                if t is not None and g is not None:
-                    if t==g:matches+=1
-                    else:bad+=1
-                    if g!=s:upu_std+=1
-                if c is not None:
-                    ac=offset+c;first=ac if first is None else min(first,ac);last=ac if last is None else max(last,ac)
-                else:ac=None
-                records.append((i,tile,pipe,q,c,ac,m,g,s))
-        if ends[tile] is not None:offset+=ends[tile]
-    extra=sum(w.get("extra_beats", 0) for w in writebacks)
-    missing=sum(w.get("missing_beats", 0) for w in writebacks)
-    complete=not errors and all(finished) and matches==OUTPUTS and not bad and not extra and not missing
-    cycle_end=offset if complete and last is not None else None
-    diffs=[abs(f32(m)-f32(s)) for m,s in zip(expected,standard) if math.isfinite(f32(m)) and math.isfinite(f32(s))]
-    source_first=min((w["write_data_first_cycle"] for w in writebacks if w.get("write_data_first_cycle") is not None),default=None)
-    source_last=max((w["write_data_last_cycle"] for w in writebacks if w.get("write_data_last_cycle") is not None),default=None)
-    result={"case": CASE, "writeback_profile": WRITEBACK_PROFILE,"architecture":ARCHITECTURE,"reference":reference_name,
-            "expected":OUTPUTS,"actual":sum(counts.values()),"bit_match":matches,"mismatches":bad,
-            "extra_beats":extra,"missing_beats":missing,"outputs_per_tile_pipeline":counts,
-            "tile_finished":finished,"tile_completion_cycles":ends,"execution_errors":errors,
-            "standard_bit_differences":sum(m!=s for m,s in zip(expected,standard)),
-            "upu_standard_bit_differences":upu_std,"max_abs_error_vs_standard":max(diffs,default=0),
-            "first_output":first,"last_output":last,"e2e_start_cycle":0,"e2e_end_cycle":cycle_end,
-            "e2e_delay":cycle_end,"e2e_throughput":cycle_end/PRODUCTS if cycle_end is not None else None,
-            "writeback":writebacks,
-            "mean_cycles_per_output":(source_last-source_first)/(OUTPUTS-1) if complete and source_first is not None else None,"pass":complete}
-    output_interval = result["mean_cycles_per_output"]
-    result.update(input_num=PRODUCTS, net_unit="cyc/product",
-                  net_throughput=output_interval * OUTPUTS / PRODUCTS
-                  if output_interval is not None else None)
-    lines=[f"{CASE}：FP32完整8x8x16 GEMM，单UPT启动一次、两路各4列",
-           f"root           : {work}",
-           "hardware       : 1 UPT, 4 Heavy + 4 Medm; one launch",
-           f"scope          : all {PRODUCTS} products / {OUTPUTS} outputs; host copies raw layouts, no CPU MAC",
-           f"outputs / tile : {counts}",f"reference      : {reference_name}",
-           "writeback      : bank4/5; WA DI2/6 + data DI3/7; accepted UDM MWA/MWD",
-           f"writeback check: {[{'pass':w['pass'],'counts':w.get('counts',{}),'errors':w['errors'][:8]} for w in writebacks]}","",
-           f"=== {reference_name} vs UPU ===",
-           f"bit_match     : {matches}",f"bit_mismatch  : {bad}",f"extra_beats   : {extra}",f"missing_beats : {missing}","",
-           "=== NUMERICAL (cmodel / standard C) ===",
-           f"model vs C bits: {result['standard_bit_differences']}",
-           f"UPU vs C bits  : {upu_std}",
-           f"max abs error : {result['max_abs_error_vs_standard']:.9g}"]
-    if errors:lines+=["execution errors: "+repr(errors)]
-    if show_perf:
-        lines+=["","=== PERFORMANCE (Heavy / UPT0) ===","upu count      : 8",
-                f"input num      : {PRODUCTS} products","e2e start      : cyc=0",
-                f"tile completion: {ends}",
-                "执行端点为业务写入收齐；net 为写数据平均间隔按完整乘积数归一化；不含额外观察和主机布局墙钟时间。"]
-        if complete:
-            lines += [f"net throughput : {result['net_throughput']:.4g} cyc/product",
-                      f"e2e end        : cyc={cycle_end}",
-                      f"e2e delay      : {cycle_end} cycles",
-                      f"e2e throughput : {result['e2e_throughput']:.4g} cyc/product"]
-        else:lines+=["net throughput : N/A","e2e end        : N/A","e2e delay      : N/A","e2e throughput : N/A"]
-    lines += ["","=== SUMMARY ===",f"bit_match     : {matches}",f"bit_mismatch  : {bad}",
-              f"extra_beats   : {extra}",f"missing_beats : {missing}",f"RESULT        : {'PASS' if complete else 'FAIL'}"]
-    summary="\n".join(lines)+"\n";print(summary,end="")
-    def hx(x):return "NA" if x is None else f"{x:08x}"
-    def val(x):return "NA" if x is None else f"{f32(x):.9g}"
-    def err(x,y):return "NA" if x is None or y is None or not math.isfinite(f32(x)) or not math.isfinite(f32(y)) else f"{abs(f32(x)-f32(y)):.9g}"
-    def ulp(x,y):
-        if x is None or y is None or not math.isfinite(f32(x)) or not math.isfinite(f32(y)):return "NA"
-        key=lambda z:(~z&0xffffffff) if z>>31 else (z|0x80000000)
-        return str(abs(key(x)-key(y)))
-    rows=[summary.rstrip(),"","CONFIGURATION",json.dumps(info,indent=2,ensure_ascii=False),
-          "","global_index\ttile\tpipeline\tlocal_index\tlocal_cycle\taccumulated_cycle\tmodel_hex\tupu_hex\tstandard_hex\tmodel\tUPU\tstandard\tabs_model_C\tabs_UPU_C\tULP_model_C\tULP_UPU_C"]
-    for i,t,p,q,c,ac,m,g,s in sorted(records,key=lambda x:OUTPUTS+x[1]*OUTPUTS+x[2]*PIPE_DOTS+x[3] if x[0] is None else x[0]):
-        rows.append("\t".join([str(i) if i is not None else "NA",str(t),str(p),str(q),str(c),str(ac),
-                              hx(m),hx(g),hx(s),val(m),val(g),val(s),err(m,s),err(g,s),ulp(m,s),ulp(g,s)]))
-    report="\n".join(rows)+"\n"
-    (work/"bitmatch.txt").write_text(report,encoding="utf-8")
-    Path(__file__).with_name("bitmatch.txt").write_text(report,encoding="utf-8")
-    (work/"result.json").write_text(json.dumps(result,indent=2,allow_nan=False)+"\n",encoding="utf-8")
-    return complete
+def expected_inputs(a, b):
+    addr_a, addr_b, av, bv, partial = [], [], [], [], []
+    for q in range(2):
+        for h in range(2):
+            for t in range(4):
+                for s in range(4):
+                    i = 4*h+s
+                    addr_a.append(0x0c003c00 + 16*h+4*t+s)
+                    addr_b.append(0x0c03c000 + 16*q+4*t+s)
+                    av.append([a[i*K+4*t+r] & MASK for r in range(4)])
+                    bv.append([b[(4*t+r)*N+4*q+s] & MASK for r in range(4)])
+                    partial.append([sum(a[i*K+4*t+r]*b[(4*t+r)*N+4*q+j] for r in range(4)) & MASK
+                                    for j in range(4)])
+    return addr_a, addr_b, av, bv, partial
+
+
+def check_route(work):
+    routes = {26:8, 38:9}
+    for l in range(4):
+        routes.update({16+l:20+l, 20+l:24+l, 2*l:16+l, 2*l+1:28+l,
+                       48+3*l:2*l+1, 49+3*l:2*l})
+    packed = sum((di+1) << (6*do) for do,di in routes.items())
+    image = read_words(work/"run/in/dsw_iram_init.hex")
+    expected = [(0x10+i)<<32 | ((packed>>(32*i)) & MASK) for i in range(14)]
+    equal(image[:14], expected, "DSW 路由")
+    trace = (work/"run/out/dsw_inst.log").read_text().splitlines()
+    pcs = [int(line.split()[1]) for line in trace if line and line[0].isdigit()]
+    need(pcs == list(range(14)) + [14]*(len(pcs)-14), "运行中 DSW 发生额外切路")
+
+
+def evaluate(work, raw_a, raw_b, c_source):
+    out = work/"run/out"
+    need((out/"ah16_parameters.txt").read_text().split() == ["AH16_INT32_TPU","8","8","16"],
+         "正式装配身份或工作量不符")
+    console = (work/"simulation.log").read_text(encoding="utf-8")
+    need(">> Simulation Start" in console and MODEL_END in console and
+         not re.search(r"%Error|FATAL|Assertion failed|readmem.*not found|Reached max sim time", console, re.I),
+         "模型未正常自主结束或装载失败")
+    for bank, expected in enumerate(bank_images(raw_a, raw_b)):
+        equal(read_words(work/f"run/in/udm_mb{bank}_init.hex"), expected, f"初始MB{bank}")
+    expected = independent_c(c_source, raw_a, raw_b)
+    check_route(work)
+    indices = [[i*N+4*q+l for q in range(2) for i in range(M)] for l in range(4)]
+    targets = [[expected[i] for i in lane] for lane in indices]
+    specs = [dict(count=16,bank=8+l,port=8+l,address_di=2*l+1,data_di=2*l,indices=indices[l])
+             for l in range(4)]
+    wb = inspect_output(work, specs, targets, beats)
+    need(wb["pass"], " / ".join(wb["errors"][:8]))
+    streams = {p:beats(out/f"dsw_di{p}.log") for p in range(32)}
+    for p in range(10,16):
+        need(not streams[p], f"未分配的 DI{p} 有有效数据")
+    addr_a, addr_b, av, bv, partial = expected_inputs(raw_a, raw_b)
+    def cycles(port):
+        return [cyc for cyc,_ in streams[port]]
+    def values(port):
+        return [v for _,v in streams[port]]
+    equal(values(8), addr_a, "A 读址")
+    equal(values(9), addr_b+[0x0c3c0000+i for i in range(18)], "B 与末后回读地址")
+    for l in range(4):
+        for port, vectors in ((20+l,av),(24+l,bv),(16+l,partial)):
+            equal(values(port), [row[l] for row in vectors], f"DI{port} 的原值或部分和")
+            equal(cycles(port), cycles(port-l), f"DI{port} 四路同步")
+        equal(cycles(20+l), [t+2 for t in cycles(8)], "A 地址→MRD")
+        equal(cycles(24+l), [t+2 for t in cycles(9)[:64]], "B 地址→MRD")
+        equal(cycles(16+l), [t+3 for t in cycles(20+l)], "A MRD→TPU部分和")
+        equal(streams[2*l], beats(out/f"dsw_do{49+3*l}.log"), f"写数据源与目的{l}")
+        equal(cycles(2*l), cycles(0), "四列终写同步")
+        equal(values(28+l), targets[l]+[guard(8+l,16),guard(8+l,17)], f"MB{8+l}终态与保护字")
+        equal(cycles(28+l), [t+2 for t in cycles(9)[64:]], "回读请求→返回")
+    equal(streams[1], beats(out/"dsw_do48.log"), "p8写地址源与目的")
+    cc = cycles(16)
+    wa = cycles(0)
+    final_pos = [n for n in range(64) if n%16>=12]
+    delay = wa[0]-cc[final_pos[0]]
+    equal(wa, [cc[n]+delay for n in final_pos], "各片仅末K提交")
+    # DSW DI沿前和DO沿后的记录同号。无争用UNICAST由UDM在下一上升沿采样。
+    end = wa[-1]+1
+    need(cycles(9)[64] > end, "设备回读早于末笔有效写")
+    trace = [line.split() for line in (out/"uctl_inst.log").read_text().splitlines()
+             if line and line[0].isdigit()]
+    need(trace[0][:2] == ["0","0"] and int(trace[-1][0]) >= cycles(28)[-1]+8,
+         "UCTL 启动或末写后的静默观察不足")
+    span = cc[-1]-cc[0]+1
+    block_ii = [v-u for u,v in zip(cc[::4], cc[4::4])]
+    frame_ii = [v-u for u,v in zip(wa[::4], wa[4::4])]
+    result = dict(architecture=ARCH, dtype="int32", input_num=MACS, matches=OUTPUTS,
+                  write_addresses=64, write_words=64, readback_results=64, guard_words=8,
+                  column_writes=wa, tpu_partial_beats=len(cc), partial_span=span,
+                  first_b=cycles(9)[0], first_a=cycles(8)[0], last_a=cycles(8)[-1],
+                  first_partial=cc[0], last_partial=cc[-1], readback_interval=[cycles(28)[0],cycles(28)[-1]],
+                  overlap_beats=len(set(cycles(8)) & set(cycles(9)[:64])), block_ii=block_ii,
+                  frame_ii=frame_ii, first_write=wa[0]+1, source_end=wa[-1], e2e_delay=end,
+                  net_throughput=span/MACS, alu_ii=6*span/MACS, e2e_throughput=end/MACS,
+                  matrix_normalized=16*span/MACS, e2e_matrix_normalized=16*end/MACS,
+                  functional_pass=True)
+    result["performance_pass"] = (max(block_ii)<=4 and max(frame_ii)<=16 and span<=64 and end<=107)
+    result["pass"] = result["performance_pass"]
+    detail = []
+    for i in range(M):
+        for j in range(N):
+            lane, offset = j%4, (j//4)*M+i
+            tick, written = streams[2*lane][offset]
+            detail.append((i, j, 8+lane, offset, tick, expected[i*N+j],
+                           written, streams[28+lane][offset][1]))
+    return result, detail
+
+
+def archive_path():
+    return ROOT/"run/compiler-ai/aihot"/CASE/datetime.now().strftime("int32-%Y%m%d-%H%M%S-%f")
+
+
+def keep_outputs(source, work):
+    dest = work/"run/out"
+    dest.mkdir(parents=True, exist_ok=True)
+    names = (["ah16_parameters.txt", "dsw_inst.log", "uctl_inst.log", "tpu_inst.log"]
+             + [f"upu{i}_inst.log" for i in range(8)] + [f"dsw_di{i}.log" for i in range(32)]
+             + [f"dsw_do{i}.log" for i in (48,49,52,55,58)])
+    for name in names:
+        shutil.copy2(source/name, dest/name)
+
+
+def keep_images(source, work):
+    dest = work/"run/in"
+    dest.mkdir(parents=True)
+    if (source / "prog.hex").is_file():
+        shutil.copy2(source / "prog.hex", dest / "prog.hex")
+    pattern = r"(?:udm_mb(?:[0-9]|1[01])|upu[0-4]_(?:cp|dp)_iram|(?:uctl|tpu|dsw)_iram)_init\.hex"
+    for image in source.iterdir():
+        if re.fullmatch(pattern, image.name):
+            shutil.copy2(image, dest/image.name)
+
+
+def save_sources(work):
+    dest = work/"source"
+    dest.mkdir()
+    for file in (p for p in (HERE/f"{CASE}.c", HERE/f"{CASE}.v", Path(__file__)) if p.is_file()):
+        shutil.copy2(file, dest/file.name)
+
+
+def run_command(cmd, cwd, log):
+    with log.open("w", encoding="utf-8") as f:
+        subprocess.run(cmd, cwd=cwd, stdout=f, stderr=subprocess.STDOUT, check=True, timeout=180)
+
+
+def run_case(work, args, a, b):
+    sys.path.insert(0, str(ROOT/"run/scripts"))
+    import run_sim
+    defines = args.define_hw if args.define_hw is not None else (
+        ["WAVE_VCD_DISABLE"] if args.simulator == "verilator" else [])
+    tag = run_sim.hw_artifact_tag(None, defines)
+    if args.simulator == "verilator":
+        model = run_sim.verilator_bin_path("upc", tag)
+        need(model.is_file() and run_sim.native_sim_binary(model), f"所选 Verilator 模型不存在或架构不符 {model}")
+        sim = [str(model)]
+    else:
+        model = run_sim.hw_vvp_path("upc", tag)
+        need(model.is_file(), f"所选 Icarus 模型不存在 {model}")
+        run_sim.check_vvp_host(model)
+        sim = ["/usr/bin/vvp", str(model)]
+    with tempfile.TemporaryDirectory(prefix="codex_ah16_",dir="/tmp") as temp:
+        runtime = Path(temp)
+        inp, out = runtime/"run/in", runtime/"run/out"
+        inp.mkdir(parents=True)
+        out.mkdir()
+        for name in run_sim.HEX_NAMES:
+            (inp/name).write_text("0\n"*run_sim.HEX_DEPTH, encoding="ascii")
+        flags = []
+        if args.distribution != "regular":
+            flags = ["-DAIHOT_EXTERNAL_INPUTS"]
+            for bank, words in enumerate(bank_images(a,b)):
+                write_words(inp/f"udm_mb{bank}_init.hex", words)
+        asm = ["/usr/bin/iverilog","-g2012","-I",str(ROOT),"-D"+DEFINE,*flags,
+               "-s","UASM_run","-o",str(runtime/"uasm.vvp"),str(ROOT/"sw/design/uasm/UASM_run.v")]
+        run_command(asm, runtime, work/"assemble-build.log")
+        run_command(["/usr/bin/vvp",str(runtime/"uasm.vvp")], runtime, work/"assemble.log")
+        keep_images(inp, work)
+        run_command(sim, runtime, work/"simulation.log")
+        keep_outputs(out, work)
+    return {"entry":DEFINE, "simulator":args.simulator, "model":str(model),
+            "model_sha256":hashlib.sha256(model.read_bytes()).hexdigest(), "defines":defines}
+
+
+def public_case(work):
+    base = Path.cwd()
+    need((base/"run/out/ah16_parameters.txt").is_file(), "当前目录缺少本次正式装配产物")
+    log = Path(os.environ.get("PUT_CASE_LOG") or base/"run/out/run_sim.log").resolve()
+    need(log.is_relative_to(base.resolve()), "公共模型日志不属于本次工作区")
+    shutil.copy2(log, work/"simulation.log")
+    keep_images(base/"run/in", work)
+    keep_outputs(base/"run/out",work)
+    binding = {"entry":DEFINE, "public_log":str(log)}
+    # 公共 runner 的第4步保留了实际执行的二进制路径，独立复核时可与归档日志对照。
+    console = (work/"simulation.log").read_text(encoding="utf-8")
+    for line in console.partition("[4/5] run_sim")[2].splitlines():
+        if not line.startswith("+ ") or not line.endswith((".vrl",".vvp")):
+            continue
+        command = line[2:]
+        model_name = command.split("vvp ",1)[-1] if command.endswith(".vvp") else command
+        model = (base/model_name).resolve()
+        if model.is_file():
+            binding.update(model=str(model),model_sha256=hashlib.sha256(model.read_bytes()).hexdigest())
+            break
+    return binding
+
+
+def report(work, result, detail, show_perf, publish, replay):
+    ok = result["pass"]
+    if result.get("functional_pass"):
+        summary = [f"{CASE}：INT32 8×8×16 GEMM", f"run            : {work}",
+                   "=== integer C vs UPU ===", "bit_match     : 64", "bit_mismatch  : 0",
+                   "extra_beats   : 0", "missing_beats : 0",
+                   "writeback     : 64 个最终写对，64 个设备回读结果，8 个相邻保护字",
+                   f"write source   : C{result['source_end']}, UDM next edge C{result['e2e_delay']}"]
+        if show_perf:
+            summary += ["=== PERFORMANCE (TPU / UPT0) ===", "dtype          : int32",
+                        "alu count      : 6 + 1 TPU (4 Heavy + 1 Medm)", f"input num      : {MACS} MAC",
+                        f"net throughput : {result['net_throughput']:.6g} cyc/MAC",
+                        f"per-alu ii     : {result['alu_ii']:.6g} alu*cyc/MAC",
+                        f"e2e delay      : {result['e2e_delay']} cycles",
+                        f"e2e throughput : {result['e2e_throughput']:.8g} cyc/MAC",
+                        f"matrix normalized : {result['matrix_normalized']:.6g}"]
+    else:
+        summary = [f"{CASE}：INT32 验收失败",f"run            : {work}",result["error"]]
+    summary += ["=== SUMMARY ===", "RESULT        : " + ("PASS" if ok else "FAIL")]
+    message = "\n".join(summary)+"\n"
+    print(message,end="")
+    if replay:
+        return
+    table = ["", "i\tj\tbank\toffset\twrite_DI_cycle\tinteger_C\tdevice_write\tdevice_readback"]
+    for i,j,bank,offset,tick,expected,written,readback in detail:
+        table.append(f"{i}\t{j}\t{bank}\t{offset}\t{tick}\t{expected:08x}\t{written:08x}\t{readback:08x}")
+    if detail:
+        message += "\n".join(table)+"\n"
+        write_words(work/"integer_c.hex", (row[5] for row in detail))
+    (work/"bitmatch.txt").write_text(message,encoding="utf-8")
+    (work/"result.json").write_text(json.dumps(result,indent=2,ensure_ascii=False)+"\n",encoding="utf-8")
+    if publish:
+        # 同时运行的公共检查只原子替换最新摘要，完整结果始终留在各自的work。
+        with tempfile.NamedTemporaryFile("w",dir=HERE,prefix=".ah16_",delete=False,encoding="utf-8") as f:
+            f.write(message)
+        os.replace(f.name,HERE/"bitmatch.txt")
+
 
 def main():
-    ap=argparse.ArgumentParser(description=f"{CASE} FP32 single-UPT full GEMM")
-    ap.add_argument("root",nargs="?");ap.add_argument("--run",action="store_true");ap.add_argument("--run-dir",type=Path)
-    ap.add_argument("--c-model-root",type=Path,default=os.environ.get("U2CHIP_CMODEL_ROOT") or ROOT/"app"/"c_model")
-    ap.add_argument("-simulator","--simulator",choices=["iverilog","verilator"],default="iverilog")
-    ap.add_argument("-defineHW",dest="define_hw",action="append",default=[])
-    ap.add_argument("--distribution",choices=["regular","random"],default="regular")
-    ap.add_argument("--seed",type=int,default=20261102);ap.add_argument("--n",type=int,default=OUTPUTS,help="输出项数，固定为8*8=64")
-    ap.add_argument("--reference",choices=["cmodel","standard"],default="cmodel");ap.add_argument("--no-perf",action="store_true")
-    args=ap.parse_args();model=args.c_model_root.expanduser().resolve()
-    if "cbb_alul_ops_r0p4" not in (model/"README.md").read_text(encoding="utf-8"):raise ValueError("模型身份不符")
-    errors=[]
-    if args.run:
-        if args.n!=OUTPUTS:ap.error("完整目标固定M=N=8,K=16、64项参考")
-        work=(args.run_dir or _scratch(dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f"))).resolve()
-        work.mkdir(parents=True,exist_ok=False);(work/"run/in").mkdir(parents=True);(work/"run/out").mkdir()
-        a,b=inputs(OUTPUTS,args.distribution,args.seed);write_hex(work/"run/in/A.hex",a);write_hex(work/"run/in/B.hex",b)
-        info={"case": CASE, "writeback_profile": WRITEBACK_PROFILE,"architecture":ARCHITECTURE,"M":GEMM_M,"N":GEMM_N,"K":GEMM_K,"n":OUTPUTS,"macs":PRODUCTS,
-              "tile_rows":GEMM_M,"tile_count":TILE_COUNT,"upt_count":1,"heavy_count":4,"medm_count":4,
-              "distribution":args.distribution,"seed":args.seed,"c_model_root":str(model),
-              "model":"cbb_alul_ops_r0p4/RNE","simulator":args.simulator,"define_hw":args.define_hw,
-              "layout":"one launch on one UPT; raw A duplicated, B columns 0..7 and 8..15; address tables start at word512"}
-        (work/"inputs.json").write_text(json.dumps(info,indent=2,ensure_ascii=False)+"\n",encoding="utf-8")
-        pending=f"Run: {work}\nArchitecture: {ARCHITECTURE}\nFull UPU bitmatch: RUNNING, target{OUTPUTS}, not yet verified\n"
-        Path(__file__).with_name("bitmatch.txt").write_text(pending,encoding="utf-8")
-        expected,standard=reference(model,work,a,b,OUTPUTS)
-        for tile in range(TILE_COUNT):
-            tw=work/f"tile{tile}";(tw/"run/in").mkdir(parents=True);(tw/"run/out").mkdir()
-            rows=a[tile*GEMM_M*GEMM_K:(tile+1)*GEMM_M*GEMM_K]
-            left=[b[k*GEMM_N+j] for j in range(PIPE_COLS) for k in range(GEMM_K)]
-            right=[b[k*GEMM_N+j+PIPE_COLS] for j in range(PIPE_COLS) for k in range(GEMM_K)]
-            for pipe,base in enumerate([0x400,0x1000]):
-                data=rows+[0]*(TABLE_START-len(rows))+[base+(q//PIPE_COLS)*GEMM_K-1 for q in range(PIPE_DOTS)]+[0]*(BANK_WORDS-TABLE_START-PIPE_DOTS)
-                prog_hex.put(tw, "udm", data, upt=0, index=pipe*2)
-            for pipe,(base,data) in enumerate([(0x800,left),(0x2000,right)]):
-                image=data+[0]*(TABLE_START-len(data))+[base+(q%PIPE_COLS)*GEMM_K-1 for q in range(PIPE_DOTS)]+[0]*(BANK_WORDS-TABLE_START-PIPE_DOTS)
-                prog_hex.put(tw, "udm", image, upt=0, index=pipe*2+1)
-            ti={**info,"tile":tile,"global_rows":[tile*GEMM_M,(tile+1)*GEMM_M-1],"outputs":OUTPUTS,"outputs_per_pipeline":PIPE_DOTS}
-            (tw/"inputs.json").write_text(json.dumps(ti,indent=2,ensure_ascii=False)+"\n",encoding="utf-8")
-            try:simulate(tw,OUTPUTS,args.simulator,args.define_hw)
-            except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired) as error:
-                errors.append(f"tile{tile}: {error}");break
-    elif args.root or args.run_dir:
-        work=(args.run_dir or (Path(args.root) if args.root else ROOT)).resolve()
-        info=json.loads((work/"inputs.json").read_text(encoding="utf-8"))
-        if (info.get("case")!=CASE or info.get("architecture")!=ARCHITECTURE or
-                (info.get("M"),info.get("N"),info.get("K"))!=(GEMM_M,GEMM_N,GEMM_K)):
-            raise ValueError("运行架构或规模不符；旧32x32x32报告保留原身份，不以新8x8x16方案重标")
-        expected=read_hex(work/"run/out/cmodel.hex");standard=read_hex(work/"run/out/standard.hex")
-        print("重放保存的输入/输出，不代表重新验证当前源码。")
-    else:
-        work, info, expected, standard = public_run(model)
-    if len(expected)!=OUTPUTS or len(standard)!=OUTPUTS:
-        raise ValueError("参考长度不符，8x8x16必须包含全部64项")
-    streams=[];finished=[];ends=[];writebacks=[]
-    if info.get("writeback_profile") != WRITEBACK_PROFILE:
-        raise ValueError("旧运行的输出/计时口径不同，请使用原归档检查器；当前入口仅检查业务写回")
-    target = expected if args.reference=="cmodel" else standard
-    for tile in range(TILE_COUNT):
-        try:s,ok,end,wb=groups_for(work,tile,target)
-        except (OSError,ValueError) as error:
-            s=[[],[]];ok=False;end=None;wb={"pass":False,"errors":[str(error)]};errors.append(f"tile{tile} output: {error}")
-        streams.append(s);finished.append(ok);ends.append(end);writebacks.append(wb)
-    passed=write_report(work,info,expected,standard,streams,finished,ends,errors,args.reference,not args.no_perf,writebacks)
-    return 0 if passed else 1
+    ap = argparse.ArgumentParser(description="AH16 单 UPT 整数 GEMM")
+    ap.add_argument("root",nargs="?",type=Path,help="重放归档")
+    ap.add_argument("--run",action="store_true")
+    ap.add_argument("--run-dir",type=Path)
+    ap.add_argument("--distribution",choices=("regular","random","last-k","overflow"),default="regular")
+    ap.add_argument("--seed",type=int,default=20261202)
+    ap.add_argument("--n",type=int,choices=(OUTPUTS,),default=OUTPUTS)
+    ap.add_argument("-simulator","--simulator",choices=("verilator","iverilog"),default="verilator")
+    ap.add_argument("-defineHW",dest="define_hw",action="append")
+    ap.add_argument("--reference",choices=("standard","cmodel"),help="整数版本两种拼写均调用同一独立 C")
+    ap.add_argument("--c-model-root",type=Path,help="保留旧命令行兼容，整数参考由用例 C 提供")
+    ap.add_argument("--no-perf",action="store_true")
+    args=ap.parse_args()
+    if args.root and (args.run or args.run_dir):
+        ap.error("重放位置只指定一次")
+    replay = not args.run and bool(args.run_dir or args.root)
+    public = not args.run and not replay
+    work=(args.run_dir or args.root or archive_path()).resolve()
+    if not replay:
+        work.mkdir(parents=True,exist_ok=False)
+    publish=public or (args.run and args.distribution=="regular")
+    detail=[]
+    try:
+        if replay:
+            info=json.loads((work/"inputs.json").read_text())
+            need(info.get("architecture")==ARCH, "该运行属于原标量或其它架构，请按其归档身份重放")
+            a,b=(read_words(work/f"{name}.hex") for name in ("A","B"))
+        else:
+            save_sources(work)
+            a,b=fixture(args.distribution if args.run else "regular",args.seed)
+            write_words(work/"A.hex",a); write_words(work/"B.hex",b)
+            binding=run_case(work,args,a,b) if args.run else public_case(work)
+            info={"architecture":ARCH,"distribution":args.distribution if args.run else "regular",
+                  "seed":args.seed, "shape":[M,N,K], **binding}
+            (work/"inputs.json").write_text(json.dumps(info,indent=2)+"\n")
+        result,detail=evaluate(work,a,b,work/"source"/f"{CASE}.c")
+        result["source_run"]=str(work)
+    except (OSError, ValueError, subprocess.SubprocessError) as ex:
+        result={"pass":False,"functional_pass":False,"error":str(ex),"source_run":str(work)}
+    report(work,result,detail,not args.no_perf,publish,replay)
+    return 0 if result["pass"] else 1
+
 
 if __name__=="__main__":
-    try:raise SystemExit(main())
-    except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired) as error:
-        print(f"ERROR: {error}");print("RESULT        : FAIL");raise SystemExit(1)
+    sys.exit(main())

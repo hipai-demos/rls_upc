@@ -15,6 +15,8 @@
 """
 from __future__ import annotations
 import prog_hex
+from release_bitmatch import checker_report_path
+from release_bitmatch import load_commits as beats
 
 import atexit
 import argparse
@@ -157,7 +159,7 @@ def inspect_output(work: Path, specs: list[dict], targets: list[list[int]],
 
 
 def read_parameters(work: Path) -> int:
-    parameters = [0x40, 0x0, 0x1, 0x2]
+    parameters = read_hex(work / "run/out/ah04_parameters.txt")
     if len(parameters) != 4 or not (1 <= parameters[0] <= 512) or parameters[1:] != [0, 1, 2]:
         raise ValueError(f"ah04 本次装配参数不符：{parameters}")
     return parameters[0]
@@ -180,8 +182,10 @@ def read_inputs(work: Path, info: dict) -> tuple[list[int], list[int]]:
 
 def save_case_sources(work: Path) -> None:
     case_dir = Path(__file__).resolve().parent
-    for name in (f"{CASE}.c", f"{CASE}_cmodel.c", f"{CASE}_check.py"):
-        shutil.copy2(case_dir / name, work / name)
+    for name in (f"{CASE}.v", f"{CASE}.c", f"{CASE}_cmodel.c", f"{CASE}_check.py"):
+        src = case_dir / name
+        if src.is_file():
+            shutil.copy2(src, work / name)
 
 
 def u32(x: float) -> int:
@@ -301,25 +305,6 @@ def simulate(work: Path, n: int, simulator: str, define_hw: list[str]) -> None:
              "-s", "UASM_run", "-o", str(binary), str(wrapper)], work, work / "assemble-build.log")
     command(["/usr/bin/vvp", str(binary)], work, work / "assemble.log")
     command(sim_command, work, work / "simulation.log")
-
-
-def beats(path: Path) -> list[tuple[int, int]]:
-    result = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        parts = line.split()
-        if not parts or parts[0].startswith("#"):
-            continue
-        if len(parts) != 4:
-            raise ValueError(f"无效输出行：{line}")
-        cycle, valid, data, ready = parts
-        if valid == "1":
-            if ready != "1":
-                raise ValueError("本用例验收需要连续就绪，出现反压")
-            cycle = int(cycle)
-            if result and cycle <= result[-1][0]:
-                raise ValueError(f"有效拍周期未严格递增：{path.name}，{cycle}")
-            result.append((cycle, int(data, 16)))
-    return result
 
 
 def public_run(model: Path) -> tuple[Path, dict]:
@@ -515,7 +500,7 @@ def write_bitmatch_txt(work: Path, info: dict, result: dict, expected: list[int]
         rows.append("\t".join(fields))
     report = "\n".join(rows) + "\n"
     (work / "bitmatch.txt").write_text(report, encoding="utf-8")
-    Path(__file__).with_name("bitmatch.txt").write_text(report, encoding="utf-8")
+    checker_report_path(Path(__file__).with_name("bitmatch.txt")).write_text(report, encoding="utf-8")
 
 
 def parse_arguments() -> argparse.Namespace:
@@ -555,9 +540,9 @@ def prepare_run(args: argparse.Namespace, model: Path) -> tuple[Path, dict]:
     a, b = inputs(args.n, args.distribution, args.seed)
     write_hex(work / "run/in/a.hex", a)
     write_hex(work / "run/in/b.hex", b)
-    prog_hex.put(work, "udm", a + [0] * (1024 - len(a, upt=0)))
-    prog_hex.put(work, "udm", a + [0] * (1024 - len(a, upt=0, index=1)))
-    prog_hex.put(work, "udm", b + [0] * (1024 - len(b, upt=0, index=2)))
+    prog_hex.put(work, "udm", a + [0] * (1024 - len(a)), upt=0)
+    prog_hex.put(work, "udm", a + [0] * (1024 - len(a)), upt=0, index=1)
+    prog_hex.put(work, "udm", b + [0] * (1024 - len(b)), upt=0, index=2)
     info = {"case": CASE, "writeback_profile": WRITEBACK_PROFILE, "n": args.n,
             "output_bank": 4, "output_offset": 0, "implementation_profile": "three_v1", "upt_count": 3, "heavy_count": HEAVY_COUNT, "medm_count": MEDM_COUNT,
             "distribution": args.distribution, "seed": args.seed,
@@ -582,7 +567,7 @@ def print_and_save(work: Path, info: dict, result: dict, expected: list[int],
                 hx=lambda x: "NA" if x is None else f"{x:08x}"
                 lines.append(f"{item['label']}\t{row['index']}\t{row['cycle']}\t{hx(row['actual'])}\t{hx(row['cmodel'])}\t{hx(row['standard'])}")
         suffix="\n".join(lines)+"\n"
-        for report_path in (work/"bitmatch.txt",Path(__file__).with_name("bitmatch.txt")):
+        for report_path in (work/"bitmatch.txt",checker_report_path(Path(__file__).with_name("bitmatch.txt"))):
             with report_path.open("a",encoding="utf-8") as output:
                 output.write(suffix)
     (work / "result.json").write_text(json.dumps(result, indent=2, ensure_ascii=False,
@@ -600,7 +585,7 @@ def save_failure(work: Path | None, error: Exception, *, save_run: bool) -> None
                   "checker_source": str(Path(__file__).resolve())}
         (work / "result.json").write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n",
                                            encoding="utf-8")
-    Path(__file__).with_name("bitmatch.txt").write_text(summary, encoding="utf-8")
+    checker_report_path(Path(__file__).with_name("bitmatch.txt")).write_text(summary, encoding="utf-8")
     print(summary, end="")
 
 

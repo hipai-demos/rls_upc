@@ -1,0 +1,57 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw09_CORDIC
+
+@ 2. compiling sw 
+cp ./app/cw09_CORDIC/cw09_CORDIC.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw09_CORDIC/ref_out.hex ./run/out/ref_out.hex
+./app/cw09_CORDIC/cw09_CORDIC_check.py
+uctl IRAM=57/1024 targets=[]
+dsw IRAM=15/1024 targets=[]
+upu4 IRAM=121/1024 targets=[3, 29, 33, 54, 58, 88]
+upu5 IRAM=306/1024 targets=[3, 21, 24, 32, 34, 38, 40, 44, 46, 50, 52, 56, 58, 62, 64, 68, 70, 74, 76, 80, 82, 86, 88, 92, 94, 98, 100, 104, 106, 110, 112, 116, 118, 122, 124, 138, 141, 149, 151, 155, 157, 161, 163, 167, 169, 173, 175, 179, 181, 185, 187, 191, 193, 197, 199, 203, 205, 209, 211, 215, 217, 221, 223, 227, 229, 233, 235, 239, 241, 270]
+upu6 IRAM=306/1024 targets=[3, 21, 24, 32, 34, 38, 40, 44, 46, 50, 52, 56, 58, 62, 64, 68, 70, 74, 76, 80, 82, 86, 88, 92, 94, 98, 100, 104, 106, 110, 112, 116, 118, 122, 124, 138, 141, 149, 151, 155, 157, 161, 163, 167, 169, 173, 175, 179, 181, 185, 187, 191, 193, 197, 199, 203, 205, 209, 211, 215, 217, 221, 223, 227, 229, 233, 235, 239, 241, 270]
+upu7 IRAM=232/1024 targets=[3, 199]
+group=0 angles=0,8192 first_MRA=153 first_pair=255 last_pair=337 last_commit=338 e2e=185 round_II=4 pairs_II=196
+group=1 angles=-24576,24576 first_MRA=349 first_pair=451 last_pair=533 last_commit=534 e2e=185 round_II=4 pairs_II=196
+group=2 angles=16384,-16384 first_MRA=545 first_pair=647 last_pair=729 last_commit=730 e2e=185 round_II=4 pairs_II=196
+group=3 angles=-32768,32768 first_MRA=741 first_pair=843 last_pair=925 last_commit=926 e2e=185 round_II=4 pairs_II=196
+group=4 angles=73728,2147483647 first_MRA=937 first_pair=1039 last_pair=1121 last_commit=1122 e2e=185 round_II=4 pairs_II=196
+group=5 angles=-2147483648,-73728 first_MRA=1133 first_pair=1235 last_pair=1317 last_commit=1318 e2e=185 round_II=4 pairs_II=196
+rot_vec_intermediate=1152/1152 angles=12 write_bitmatch=36/36 extra_beats=0 missing_beats=0 SIMEND=1
+=== PERFORMANCE (UPT0) ===
+dtype          : int32
+core           : Medm/UPT0
+alu count       : 8 (4 arithmetic, 2 address, 2 index/data forwarding)
+input num       : 2
+net throughput  : 98 cyc/result
+per-alu ii      : 784 alu*cyc/result
+ii bound        : 50.25 cyc/angle (recurrence II=4, II_bound=3)
+e2e delay       : 185 cyc (per angle pair)
+e2e throughput  : 92.5 cyc/input
+=== SUMMARY ===
+bit_match       : 36
+bit_mismatch    : 0
+RESULT          : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 6.8s  ; 5-check result: 0.2s  total: 7.1s
+check result: PASS
+

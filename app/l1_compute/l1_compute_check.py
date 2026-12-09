@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 import prog_hex
+from release_bitmatch import load_dsw_trace
 
 import argparse
 import os
@@ -42,38 +43,8 @@ def load_ref_hex(path: Path) -> list[int]:
 
 
 def parse_dsw_log(path: Path) -> tuple[list[tuple[int, int]], int]:
-    """复用原DSW两种列序解析；全部vld都必须已ready，未知值和坏行直接失败。"""
-    beats = []
-    previous_cycle = -1
-    data_first = None
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if not line:
-            continue
-        if line.startswith("#"):
-            if "cyc data vld rdy" in line:
-                data_first = True
-            elif "cyc vld data rdy" in line:
-                data_first = False
-            continue
-        parts = line.split()
-        if len(parts) != 4 or data_first is None:
-            raise ValueError(f"DSW日志列不完整：{path}: {line}")
-        cycle = int(parts[0])
-        if cycle != previous_cycle + 1:
-            raise ValueError(f"DSW周期缺失、重复或倒退：{path}: {line}")
-        previous_cycle = cycle
-        data, valid, ready = (parts[1], parts[2], parts[3]) if data_first else (
-            parts[2], parts[1], parts[3])
-        if valid not in ("0", "1") or ready not in ("0", "1"):
-            raise ValueError(f"DSW有效/接受位未知：{path}: {line}")
-        if valid == "1":
-            if ready != "1" or not re.fullmatch(r"[0-9a-fA-F]{1,8}", data):
-                raise ValueError(f"有效字未被接受或数值未知：{path}: {line}")
-            beats.append((cycle, int(data, 16)))
-    if previous_cycle < 0:
-        raise ValueError(f"DSW日志为空：{path}")
-    return beats, previous_cycle
+    trace = load_dsw_trace(path, legacy=True)
+    return [(cycle, data) for cycle, valid, data, ready in trace if valid and ready], trace[-1][0]
 
 
 def check_sequence(label: str, expected: list[int], actual: list[tuple[int, int]]) -> None:

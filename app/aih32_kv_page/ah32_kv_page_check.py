@@ -1,58 +1,36 @@
 #!/usr/bin/env python3
-"""ah32_kv_page: POPC di1 + PRMT di9, N_REP beats for throughput."""
-from __future__ import annotations
+"""Check 16 DI1 POPC and 16 DI9 PRMT results against references verified by ah32_kv_page.c."""
 
-_ASM_TEXT = "// ============================================================================\n// File: ah32_kv_page.v\n//\n// Description:\n//     REAL on-chip KV page intake. int32, no nibble unpack.\n//     Contract == ah32_kv_page.c selftest:\n//         POPC(0xA5) = 4 on hevy tx1 -> dsw_di1\n//         PRMT(0x01020304, in1=0, ctl=0x0123) = 0x04030201\n//             on medm lane1 -> dsw_di9\n//     hevy PROC_1 ties grp1 in2 to 0, so PRMT ctl cannot be programmed there.\n//     medm ALU_PRMT takes ctl from lane1 in2 (r5).\n//\n// Revision:\n//     r1p1: N_REP multi-shot for throughput. 2026/11/01\n//     r1p0: 2026/10/31\n// ============================================================================\n\nlocalparam N_REP        = 16'd16;\nlocalparam UCTL_CEND    = 16'd2400;\nlocalparam UCTL_SIM_END = 16'd2400;\n\nlocalparam CP_IRAM_DEPTH = (1 << ICMAD_WIDTH);\nlocalparam DP_IRAM_DEPTH = (1 << IDMAD_WIDTH);\nlocalparam DP_DRAM_DEPTH = (1 << DTMAD_WIDTH);\n\ninteger dp_n;\ninteger inst_num_upu0cp;\ninteger inst_num_upu0dp;\ninteger inst_num_upu1cp;\ninteger inst_num_upu1dp;\ninteger inst_num_upu4;\ninteger inst_num_upu5;\ninteger inst_num_dsw;\ninteger inst_num_uctl;\ninteger dp_dram_hex;\n\nparameter OSEL_LOAD_01 = {`SFR_OSEL_DFT2GPR, `SFR_OSEL_DFT2GPR,\n                          `SFR_OSEL_MEM12GPR, `SFR_OSEL_MEM02GPR};\nparameter OSEL_ALU_DO  = {`SFR_OSEL_ALU12DO, `SFR_OSEL_ALU02DO,\n                          `SFR_OSEL_DFT2GPR,  `SFR_OSEL_DFT2GPR};\n\n// Park grp1 into r28 (sel=5 is r5), copy to r0, add 0, tx1=r2.\ntask hv_commit_r5;\n\tbegin\n\t\tdpi_opr(3'h0, 3'h0, 3'h0,3'h0,3'h0,3'h0, 3'h3,3'h3,3'h3,3'h5,\n\t\t        3'h0,3'h5,3'h5, 3'h0,3'h5,3'h5, 3'h0,3'h5,3'h5,\n\t\t        3'h0,3'h5,3'h5, 3'h0,3'h0,3'h0);\n\t\tdp_n = dp_n + 1;\n\t\tdpi_opr(3'h0, 3'h0, 3'h0,3'h0,3'h0,3'h0, 3'h3,3'h3,3'h3,3'h3,\n\t\t        3'h0,3'h5,3'h5, 3'h0,3'h5,3'h5, 3'h0,3'h5,3'h5,\n\t\t        3'h0,3'h5,3'h5, 3'h0,3'h3,3'h5);\n\t\tdp_n = dp_n + 1;\n\t\tdpi_reg(`LD_R1, 32'h0);\n\t\tdp_n = dp_n + 1;\n\t\tdpi_opr(3'h0, 3'h0, 3'h0,3'h0,3'h0,3'h0, 3'h3,3'h3,3'h3,3'h3,\n\t\t        3'h0,3'h5,3'h5, 3'h0,3'h5,3'h5, 3'h0,3'h5,3'h5,\n\t\t        3'h0,3'h5,3'h5, 3'h0,3'h5,3'h5);\n\t\tdp_n = dp_n + 1;\n\t\tdpi_opr(3'h1, 3'h0, 3'h0,3'h0,3'h0,3'h0, 3'h3,3'h3,3'h3,3'h3,\n\t\t        3'h0,3'h5,3'h5, 3'h0,3'h5,3'h5, 3'h0,3'h5,3'h5,\n\t\t        3'h0,3'h5,3'h5, 3'h0,3'h5,3'h5);\n\t\tdp_n = dp_n + 1;\n\tend\nendtask\n\ntask hv_popc_tx;\n\tinput [31:0] a;\n\tbegin\n\t\tdpi_reg(`LD_R3, a);\n\t\tdp_n = dp_n + 1;\n\t\tdpi_reg(`LD_R4, 32'h0);\n\t\tdp_n = dp_n + 1;\n\t\tdpi_opr(3'h0, 3'h0, 3'h0,3'h0,3'h0,3'h0, 3'h3,3'h3,3'h3,3'h3,\n\t\t        3'h0,3'h5,3'h5, 3'h0,3'h5,3'h5, 3'h0,3'h5,3'h5,\n\t\t        `HEVY_G1_POPC, 3'h5, 3'h5, 3'h0,3'h0,3'h0);\n\t\tdp_n = dp_n + 1;\n\t\tdpi_opr(3'h0, 3'h0, 3'h0,3'h0,3'h0,3'h0, 3'h3,3'h3,3'h3,3'h3,\n\t\t        3'h0,3'h5,3'h5, 3'h0,3'h5,3'h5, 3'h0,3'h5,3'h5,\n\t\t        `HEVY_G1_POPC, 3'h5, 3'h5, 3'h0,3'h0,3'h0);\n\t\tdp_n = dp_n + 1;\n\t\thv_commit_r5();\n\tend\nendtask\n\ntask upu0_dp_prog;\n\tbegin\n\t\tinteger r;\n\t\tdpi_opr(0,0, 0,0,0,0, 3,3,3,3, 0,5,5, 0,5,5, 0,5,5, 0,5,5, 0,5,5);\n\t\tdp_n = 1;\n\t\tfor (r = 0; r < N_REP; r = r + 1)\n\t\t\thv_popc_tx(32'h0000_00a5);\n\t\tdpi_opr(0,0, 0,0,0,0, 3,3,3,3, 0,5,5, 0,5,5, 0,5,5, 0,5,5, 0,5,5);\n\t\tdp_n = dp_n + 1;\n\t\tinst_num_upu0dp = dp_n;\n\tend\nendtask\n\ntask upu0_cp_prog;\n\tinteger k;\n\treg [11:0] dp_last;\n\tbegin\n\t\tcpi_reg(`RADR_STAT1_MASK2, 16'h0100, 10'h000);\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_IDLT, `M00_PLS0, 10'h0, 14'h0);\n\t\tfor (k = 1; k < inst_num_upu0dp - 1; k = k + 1)\n\t\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, k[11:0]);\n\t\tdp_last = inst_num_upu0dp - 1;\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_ADDR, `M00_PLS0, inst_num_upu0dp[9:0], dp_last);\n\t\tinst_num_upu0cp = inst_num_upu0dp + 1;\n\tend\nendtask\n\ntask upu1_cp_prog;\n\tbegin\n\t\tcpi_reg(`RADR_STAT1_MASK2, 16'h0100, 10'h000);\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_IDLT, `M00_PLS0, 10'h0, 14'h0);\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_ADDR, `M00_PLS0, 10'h002, 14'h0);\n\t\tinst_num_upu1cp = 3;\n\tend\nendtask\n\ntask upu1_dp_prog;\n\tbegin\n\t\tdpi_opr(0,0, 0,0,0,0, 3,3,3,3, 0,5,5, 0,5,5, 0,5,5, 0,5,5, 0,5,5);\n\t\tinst_num_upu1dp = 1;\n\tend\nendtask\n\n// Lane1: r3=in0, r4=in1, r5=in2=ctl. alu1 result is do1 -> di9.\ntask upu4_prog;\n\tinteger r;\n\tinteger n4;\n\tinteger hold_pc;\n\tbegin\n\t\tn4 = 0;\n\t\tupu_medm_reg(`WS_INST, `WD_STMSK, `SFR_STMSK_EXT0_CNT0); n4 = n4 + 1;\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_IDXX, 9'h0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t             `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t             `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7);\n\t\tn4 = n4 + 1;\n\n\t\tupu_medm_reg(`WS_INST, `WD_MEM0, 32'h0102_0304); n4 = n4 + 1;\n\t\tupu_medm_reg(`WS_INST, `WD_MEM1, 32'h0); n4 = n4 + 1;\n\t\tupu_medm_reg(`WS_INST, `WD_OSEL, OSEL_LOAD_01); n4 = n4 + 1;\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_NOTA, 9'h0,\n\t\t             `ALU2NOP, `ALU2NOP,\n\t\t             `WSEL_4, `WSEL_7, `WSEL_7, `WSEL_3, `WSEL_7, `WSEL_7,\n\t\t             `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7);\n\t\tn4 = n4 + 1;\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_NOTA, 9'h0,\n\t\t             `ALU2NOP, `ALU2NOP,\n\t\t             `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t             `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7);\n\t\tn4 = n4 + 1;\n\n\t\tupu_medm_reg(`WS_INST, `WD_MEM0, 32'h0000_0123); n4 = n4 + 1;\n\t\tupu_medm_reg(`WS_INST, `WD_OSEL, OSEL_LOAD_01); n4 = n4 + 1;\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_NOTA, 9'h0,\n\t\t             `ALU2NOP, `ALU2NOP,\n\t\t             `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_5, `WSEL_7, `WSEL_7,\n\t\t             `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7);\n\t\tn4 = n4 + 1;\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_NOTA, 9'h0,\n\t\t             `ALU2NOP, `ALU2NOP,\n\t\t             `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t             `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7);\n\t\tn4 = n4 + 1;\n\n\t\t// Repeat PRMT N_REP times (regs already hold in0/in1/ctl) for throughput.\n\t\tfor (r = 0; r < N_REP; r = r + 1) begin\n\t\t\tupu_medm_reg(`WS_INST, `WD_OSEL, OSEL_ALU_DO); n4 = n4 + 1;\n\t\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_NOTA, 9'h0,\n\t\t\t             `ALU_PRMT, `ALU2NOP,\n\t\t\t             `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t\t             `RSEL_5, `RSEL_4, `RSEL_3, `RSEL_7, `RSEL_7, `RSEL_7);\n\t\t\tn4 = n4 + 1;\n\t\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_NOTA, 9'h0,\n\t\t\t             `ALU2NOP, `ALU2NOP,\n\t\t\t             `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t\t             `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7);\n\t\t\tn4 = n4 + 1;\n\t\tend\n\n\t\thold_pc = n4;\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS0, `BRH1_NOTA, hold_pc[8:0],\n\t\t             `ALU2NOP, `ALU2NOP,\n\t\t             `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t             `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7);\n\t\tn4 = n4 + 1;\n\t\tinst_num_upu4 = n4;\n\tend\nendtask\n\ntask upu5_prog;\n\tbegin\n\t\tupu_medm_reg(`WS_INST, `WD_STMSK, `SFR_STMSK_EXT0_CNT0);\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_IDXX, 9'h0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t             `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t             `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7);\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS0, `BRH1_NOTA, 9'd2,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t             `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t             `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7);\n\t\tinst_num_upu5 = 3;\n\tend\nendtask\n\ntask dsw_prog;\n\tbegin\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO0, 32'h0000_0015);\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO1, 32'h0017_0000);\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO4, 32'h1000_0000);\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO5, 32'h0000_020c);\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO6, 32'h0000_A2C9);\n\t\tdsw_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS0, `BRH1_PLS0, 9'h0,\n\t\t             `ALU_UADD, `ALU_BREV,\n\t\t             `WSEL_0, `WSEL_0, `WSEL_0,\n\t\t             `WSEL_0, `WSEL_0, `WSEL_0,\n\t\t             `RSEL_0, `RSEL_0, `RSEL_0,\n\t\t             `RSEL_0, `RSEL_0, `RSEL_0);\n\t\tinst_num_dsw = 6;\n\tend\nendtask\n\ntask uctl_prog;\n\tbegin\n\t\tupu_medm_reg(`WS_INST, `WD_SDO9, 32'h00000800);\n\t\tupu_medm_reg(`WS_INST, `WD_SDO6, 32'h00000802);\n\t\tupu_medm_reg(`WS_INST, `WD_SDO7, 32'h0020_0800);\n\t\tupu_medm_reg(`WS_INST, `WD_SDO5, 32'h00100505);\n\t\tupu_medm_reg(`WS_INST, `WD_SDO5, 32'h0000_0000);\n\n\t\tupu_medm_reg(`WS_INST, `WD_STMSK, 32'h0000_0001);\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UCTL_CEND, 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNTMS, {16'h00, UctlCntMisc_cfg});\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_PLS1, 9'h0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t             `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t             `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0);\n\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UCTL_SIM_END, 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNTMS, {16'h00, UctlCntMisc_cfg});\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_PLS1, 9'h0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t             `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t             `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0);\n\t\tupu_medm_reg(`WS_SIMEND, `WD_ALUC, 32'h0);\n\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS0, `BRH1_ADDR, 9'd0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t             `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t             `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0);\n\t\tinst_num_uctl = 14;\n\tend\nendtask\n\ninitial begin\n\t$display(\"\\n>>> UASM_run start: compile case - ah32_kv_page\\n\");\n\t$display(\"  N_REP=%0d popc(0xa5)=4 on di1; prmt -> 0x04030201 on di9\", N_REP);\n\n\tcp_iram_hex = $fopen(UPU0_CIRAM_INITF, \"w\");\n\tdp_iram_hex = $fopen(UPU0_DIRAM_INITF, \"w\");\n\tupu0_dp_prog();\n\tupu0_cp_prog();\n\tfor (i = 0; i < (CP_IRAM_DEPTH - inst_num_upu0cp); i = i + 1)\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_ADDR, `M00_PLS0, 10'h0, 14'h0);\n\tfor (i = 0; i < (DP_IRAM_DEPTH - inst_num_upu0dp); i = i + 1)\n\t\t$fdisplay(dp_iram_hex, \"%h\", 76'h0);\n\t$fclose(cp_iram_hex);\n\t$fclose(dp_iram_hex);\n\tdp_dram_hex = $fopen(UPU0_DDRAM_INITF, \"w\");\n\tfor (i = 0; i < DP_DRAM_DEPTH; i = i + 1)\n\t\t$fdisplay(dp_dram_hex, \"%08h\", 32'h0);\n\t$fclose(dp_dram_hex);\n\t$display(\"compiled upu0 cp=%0d dp=%0d\", inst_num_upu0cp, inst_num_upu0dp);\n\n\tcp_iram_hex = $fopen(UPU1_CIRAM_INITF, \"w\");\n\tdp_iram_hex = $fopen(UPU1_DIRAM_INITF, \"w\");\n\tupu1_cp_prog();\n\tfor (i = 0; i < (CP_IRAM_DEPTH - inst_num_upu1cp); i = i + 1)\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_ADDR, `M00_PLS0, 10'h0, 14'h0);\n\tupu1_dp_prog();\n\tfor (i = 0; i < (DP_IRAM_DEPTH - inst_num_upu1dp); i = i + 1)\n\t\t$fdisplay(dp_iram_hex, \"%h\", 76'h0);\n\t$fclose(cp_iram_hex);\n\t$fclose(dp_iram_hex);\n\tdp_dram_hex = $fopen(UPU1_DDRAM_INITF, \"w\");\n\tfor (i = 0; i < DP_DRAM_DEPTH; i = i + 1)\n\t\t$fdisplay(dp_dram_hex, \"%08h\", 32'h0);\n\t$fclose(dp_dram_hex);\n\n\tupu_medm_hex = $fopen(UPU4_CIRAM_INITF, \"w\");\n\tupu4_prog();\n\tfor (i = 0; i < (CP_IRAM_DEPTH - inst_num_upu4); i = i + 1)\n\t\t$fdisplay(upu_medm_hex, \"%016h\", 64'h0);\n\t$fclose(upu_medm_hex);\n\t$display(\"compiled upu4 n=%0d\", inst_num_upu4);\n\n\tupu_medm_hex = $fopen(UPU5_CIRAM_INITF, \"w\");\n\tupu5_prog();\n\tfor (i = 0; i < (CP_IRAM_DEPTH - inst_num_upu5); i = i + 1)\n\t\t$fdisplay(upu_medm_hex, \"%016h\", 64'h0);\n\t$fclose(upu_medm_hex);\n\n\tdsw_medm_hex = $fopen(DSW_IRAM_INITF, \"w\");\n\tdsw_prog();\n\tfor (i = 0; i < ((1 << 10) - inst_num_dsw); i = i + 1)\n\t\t$fdisplay(dsw_medm_hex, \"%016h\", 64'h0);\n\t$fclose(dsw_medm_hex);\n\n\tupu_medm_hex = $fopen(UCTL_IRAM_INITF, \"w\");\n\tuctl_prog();\n\tfor (i = 0; i < ((1 << UCTL_IADR_WIDTH) - inst_num_uctl); i = i + 1)\n\t\t$fdisplay(upu_medm_hex, \"%h\", 64'h0);\n\t$fclose(upu_medm_hex);\n\n\t$display(\"\\n>>> UASM_run end: ah32_kv_page\\n\");\nend\n"
-import argparse
-import sys
 from pathlib import Path
-N_REP = 16
-EXPECT_DI1 = [4] * N_REP
-EXPECT_DI9 = [0x04030201] * N_REP
+import sys
 
-def repo_root() -> Path:
-    here = Path(__file__).resolve()
-    for parent in [here.parent, *here.parents]:
-        if (parent / "run" / "out").is_dir():
-            return parent
-    return here.parents[3]
+# Each entry declares a label, a case reference file, and a simulation log.
+STREAMS = (
+    ("POPC / 16 beats", "ref_di1.hex", "run/out/dsw_di1.log"),
+    ("PRMT / 16 beats", "ref_di9.hex", "run/out/dsw_di9.log"),
+)
+# Set the actual input count when it differs from the total reference word count.
+INPUT_NUM = 16
+
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="ah32_kv_page check")
-    ap.add_argument("root", nargs="?", default=None)
-    ap.add_argument("--no-perf", action="store_true")
-    args = ap.parse_args()
-    base = Path(args.root).resolve() if args.root else repo_root()
-    sys.path.insert(0, str(base / "run" / "scripts"))
-    from checker_lib import compare_exact, fail_stub, is_stub_asm_text, report_dsw_performance
-    vpath = base / "app/aihot/ah32_kv_page/ah32_kv_page.v"
-    if is_stub_asm_text(_ASM_TEXT):
-        raise SystemExit(fail_stub("ah32_kv_page", vpath))
-    log_di1 = base / "run" / "out" / "dsw_di1.log"
-    log_di9 = base / "run" / "out" / "dsw_di9.log"
-    print("=================================== ")
-    print("ah32_kv_page A-grade bitmatch check")
-    print(f"root: {base}")
-    print(f"N_REP={N_REP} POPC->di1 PRMT->di9")
-    print()
-    r1 = compare_exact("C vs dsw_di1 (POPC)", EXPECT_DI1, log_di1)
-    r9 = compare_exact("C vs dsw_di9 (PRMT)", EXPECT_DI9, log_di9)
-    ok = r1["pass"] and r9["pass"]
-    print("=== SUMMARY ===")
-    print(f"bit_match     : {r1['match'] + r9['match']}")
-    print(f"bit_mismatch  : {r1['mismatch'] + r9['mismatch']}")
-    print(f"extra_beats   : {r1['extra'] + r9['extra']}")
-    print(f"missing_beats : {r1['missing'] + r9['missing']}")
-    print(f"RESULT        : {'PASS' if ok else 'FAIL'}")
-    print("=================================== ")
-    if not args.no_perf:
-        report_dsw_performance(
-            "dsw_di1 / POPC", log_di1, input_num=N_REP, base=base, max_beats=N_REP
-        )
-        report_dsw_performance(
-            "dsw_di9 / PRMT", log_di9, input_num=N_REP, base=base, max_beats=N_REP
-        )
-    return 0 if ok else 1
+    case_dir = Path(__file__).resolve().parent
+    for root in case_dir.parents:
+        scripts = root / "run" / "scripts"
+        if case_dir.is_relative_to(root / "app") and (scripts / "release_bitmatch.py").is_file():
+            sys.path.insert(0, str(scripts))
+            from release_bitmatch import check_streams
+
+            case = case_dir.relative_to(root / "app").as_posix()
+            runtime_root = root
+            # The optional path is the root of a full UPC repository copy.
+            if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
+                runtime_root = Path(sys.argv[1]).resolve()
+            return check_streams(case, STREAMS, runtime_root, input_num=INPUT_NUM)
+    print("reason: checker requires its case directory under app/ and the UPC check library")
+    print("RESULT: FAIL")
+    return 1
+
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(main())

@@ -1,0 +1,91 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: l1_compute_upc
+
+@ 2. compiling sw 
+cp ./app/l1_compute_upc/l1_compute_upc.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/l1_compute_upc/ref_out.hex ./run/out/ref_out.hex
+./app/l1_compute_upc/l1_compute_upc_check.py
+release: no .v in this package, skip stub gate (<rls_upc>/app/l1/2_compute_upc/l1_compute_upc.v)
+================================================================
+PORT MAPPING
+================================================================
+  Data source  : upu0.tx0 -> DSW di0 -> UDM.p1.mwd
+  DSW port     : di0 (single port, no merge)
+  Merge        : none
+  Ref formula  : ref_prmt_swap16(__test_in[addr_offset+ri])
+  Expected len : 16 lines
+  Data chain   : UPU1(AND+SHR) -> UPU2(SHL+AND) -> UPU0(OR) -> di0
+
+================================================================
+================================================
+CHECK: l1_compute_upc
+================================================
+source : dsw_di0, upt1_dsw_di0, upt2_dsw_di0, upt3_dsw_di0
+merge  : or
+
+── counts ──
+  ref    : 16
+  res    : 16
+  match  : 16
+  mismatch: 0
+  extra  : 0
+  missing: 0
+  rate   : 100.0%
+
+── head (first 5) ──
+  idx  ref          res          note
+  0    0x56881234   0x56881234   ?
+  1    0x56891234   0x56891234   ?
+  2    0x568a1234   0x568a1234   ?
+  3    0x568b1234   0x568b1234   ?
+  4    0x568c1234   0x568c1234   ?
+
+── tail (last 1) ──
+  ref[15]    = 0x56971234
+  res[15]    = 0x56971234
+
+================================================
+Primary stream: PASS
+================================================
+=== PERFORMANCE ===
+uctl log       : <rls_upc>/run/out/uctl_inst.log
+input num      : 16 (__in_len)
+
+=== PERFORMANCE (upt0-3 dsw di0 (or-merge, cycle align) / ref_out) ===
+log            : <rls_upc>/app/l1_compute_upc/../../run/out/dsw_di0.log (16 vld=1 beats)
+input num      : 16 (__in_len)
+net throughput : 1 cyc/result
+e2e start      : cyc=0 (uctl first inst after reset)
+e2e end        : cyc=58 (last vld beat cyc=56 + 2 udm)
+e2e delay      : 58 cycles
+e2e throughput : 3.625 cyc/input (e2e_delay / input_num)
+
+[REPORT] -> <rls_upc>/run/out/check_report.md
+=== medm sidecar (dsw_di9 / PRMT) ===
+SKIP: upc .v medm deferred (no UPT*_UPU4 IRAM macros); hevy-only gate
+Medm sidecar: SKIP
+=== SUMMARY ===
+RESULT: PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 0.4s  ; 5-check result: 0.1s  total: 0.5s
+check result: PASS
+

@@ -1,62 +1,35 @@
-#!/usr/bin/env python3
-"""A-grade checker for coremark_M4: stub=>FAIL; else exact C vs dsw_di1."""
-from __future__ import annotations
-
-_ASM_TEXT = "// REAL on-chip. NOT l1_simple remount. NOT MB golden. NOT y=x.\n// ============================================================================\n//\n// File: coremark_M4.v\n//\n// Description:\n//     CoreMark matrix_mul_matrix N=4.\n//     C[i*N+j] = sum_k A[i*N+k]*B[k*N+j].\n//     A[t]=t+1. B[k*N+j]=5+12*k+3*j. These are the r0p3 imm pairs.\n//     EXPECT on dsw_di1: 16 dots, first 290 last 1916.\n//\n//     Same II=1 grp3 MAC stream as coremark_M3 r1p0:\n//       64 pairs packed {B, A}, a zero word after each dot.\n//       Row-end grp3 ADD clears r11 and tx1 emits that dot only.\n//       UPU1 MRA / UPU0 consumer / UPU2 MWA.\n//       S1 is the scored hevy MAC. S2 medm boot is not on this 3-UPU cut.\n//\n// Revision:\n//     r0p3: unrolled imm MAC. 2026/10/31 PASS 16/16. e2e/net not remeasured here.\n//     r1p0: S1 II=1 hevy grp3 MAC, TX on each dot. 2026/11/29.\n//\n// ============================================================================\n\n// ============================================================================\n// 1. setup env\n// ============================================================================\n\nlocalparam integer M4_N          = 4;\nlocalparam integer M4_DOTS       = 16;          // N*N outputs\nlocalparam integer M4_NFILL      = 10;\nlocalparam integer M4_STREAM     = 112;         // valid MRA beats (first body TX is vld=0)\nlocalparam integer M4_ADDR0      = 32'h10;\n// CP: mask, sync, 3 loads, 1 clear, NFILL, 5 prime, 2 lead, 16*(4 MAC+1 rowend), idle\nlocalparam integer M4_CP_IDLE    = 6 + M4_NFILL + 5 + 2 + (M4_DOTS * 5);\n\nlocalparam integer __producer_tick_end = M4_STREAM - 1;\nlocalparam integer __upu2_tick_end     = M4_STREAM - 1;\n\ninteger __addr_stride   = 32'h0000_0001;\ninteger __r_addr_start  = UDM_MB0_MRA_BASE + M4_ADDR0;\ninteger __w_addr_start  = UDM_MB1_MWA_BASE - 32'h1;\n\nlocalparam integer UCTL_RUN_END = 240;\nlocalparam integer UCTL_SIM_END = 400;\n\ninteger CntMisc_cfg0_loop = {\n\t8'h1, 1'b0, 1'b1, 1'b1, 2'b00, 1'b0, 1'b0, 1'b1\n};\n\nlocalparam integer IRAM_MIN_ROWS = 160;\nlocalparam integer UPU1_CP_LOOP  = 10;\nlocalparam integer UPU1_CP_IDLE  = 11;\nlocalparam integer UPU1_CP_USED  = 12;\nlocalparam integer UPU1_DP_USED  = 6;\nlocalparam integer UPU2_CP_DELAY = 16;\nlocalparam integer UPU2_CP_LOOP  = 6 + UPU2_CP_DELAY + 4;\nlocalparam integer UPU2_CP_IDLE  = UPU2_CP_LOOP + 1;\nlocalparam integer UPU2_CP_USED  = UPU2_CP_IDLE + 1;\nlocalparam integer UPU2_DP_USED  = 6;\n\ninteger inst_num_upu0cp;\ninteger inst_num_upu0dp;\ninteger inst_num_dsw;\ninteger inst_num_uctl;\n\ninteger __test_in[0:1023];\n\n// ============================================================================\n// 2. prog\n// ============================================================================\n\n// dp0 SAFE: grp3 ADD of the kept zeros, no pop, tx off. Holds r11=0.\n// dp1 r4=0xffff  dp2 r7=16  dp3 r9=r10=0\n// dp4 PRIME (tx off, r9/r10 keep)\n// dp5 MAC  (LOOP, tx off)\n// dp6 ROW  (same pipe, grp3 ADD of the zero pair, tx1=r11)\n\ntask upu0_cp_prog;\n\tinteger k;\n\tinteger row;\n\tinteger cpn;\n\tbegin\n\t\tcpn = 0;\n\t\tcpi_reg(`RADR_STAT1_MASK2, 16'h0100, 10'h000);                         cpn = cpn + 1;\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_IDLT, `M00_PLS0, 10'h0, 14'h0);        cpn = cpn + 1;\n\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h001);      cpn = cpn + 1;\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h002);      cpn = cpn + 1;\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h003);      cpn = cpn + 1;\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h000);      cpn = cpn + 1;\n\t\tfor (k = 0; k < M4_NFILL; k = k + 1) begin\n\t\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h000);  cpn = cpn + 1;\n\t\tend\n\t\tfor (k = 0; k < 5; k = k + 1) begin\n\t\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h004);  cpn = cpn + 1;\n\t\tend\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h005);      cpn = cpn + 1;\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h005);      cpn = cpn + 1;\n\t\tfor (row = 0; row < M4_DOTS; row = row + 1) begin\n\t\t\tfor (k = 0; k < M4_N; k = k + 1) begin\n\t\t\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h005);\n\t\t\t\tcpn = cpn + 1;\n\t\t\tend\n\t\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h006);\n\t\t\tcpn = cpn + 1;\n\t\tend\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_ADDR, `M00_PLS0, M4_CP_IDLE[9:0], 14'h000);\n\t\tcpn = cpn + 1;\n\t\tinst_num_upu0cp = cpn;\n\t\t$display(\"M4 upu0 cp n=%0d idle_addr=%0d\", cpn, M4_CP_IDLE);\n\tend\nendtask\n\ntask upu0_dp_prog;\n\tbegin\n\t\t// dp0 SAFE\n\t\tdpi_opr(0,0, 0,0,0,0, 3,3,3,3, 0,5,5, 0,5,5, 0,5,5, 0,5,5, 0,5,5);\n\t\tdpi_reg(32'h0000_0010, 32'h0000_ffff);             // dp1 r4\n\t\tdpi_reg(32'h0000_0080, 32'd16);                   // dp2 r7\n\t\tdpi_reg(32'h0000_0600, 32'h0);                    // dp3 r9=r10=0\n\t\t// dp4 PRIME\n\t\tdpi_opr(0,0, 0,0,0,0, 6,5,5,1, 0,5,5, 2,5,5, 2,3,5, 0,3,5, 0,5,5);\n\t\t// dp5 MAC, tx off\n\t\tdpi_opr(0,0, 0,0,0,0, 6,5,5,1, 0,5,5, 2,4,4, 2,3,5, 0,3,5, 0,5,5);\n\t\t// dp6 row end: ADD clears acc, tx1=r11\n\t\tdpi_opr(4,0, 0,0,0,0, 6,5,5,1, 0,5,5, 0,4,4, 2,3,5, 0,3,5, 0,5,5);\n\t\tinst_num_upu0dp = 7;\n\tend\nendtask\n\nlocalparam [9:0] UPU1_CP_LOOP_A = 10'd10;\nlocalparam [9:0] UPU1_CP_IDLE_A = 10'd11;\n\ntask upu1_cp_prog;\n\tbegin\n\t\tcpi_reg(`RADR_STAT1_MASK2, 16'h0100, 10'h000);\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_IDLT, `M00_PLS0, 10'h0, 14'h0);\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h0);\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h1);\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h2);\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h3);\n\t\tcpi_reg(`RADR_CNT0_START,  16'h0000,                    14'h5);\n\t\tcpi_reg(`RADR_CNT0_ENDXX, __producer_tick_end[15:0],    14'h5);\n\t\tcpi_reg(`RADR_STAT1_MASK1, 16'h0001,                    14'h5);\n\t\tcpi_reg(`RADR_CNT0_MISCX,  CntMisc_cfg0_loop[15:0],     14'h5);\n\t\tcpi_pcs(`PCS_NOX, `M10_BF, `M01_ADDR, `M00_PLS1, UPU1_CP_LOOP_A, 14'h4);\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_ADDR, `M00_PLS0, UPU1_CP_IDLE_A, 14'h0);\n\tend\nendtask\n\ntask upu1_dp_prog;\n\tbegin\n\t\tdpi_opr(0,0, 0,0,0,0, 0,0,0,0, 0,4,4, 5,5,5, 0,5,5, 0,5,5, 0,5,5);\n\t\tdpi_reg(32'h0000_0800, __r_addr_start[31:0]);\n\t\tdpi_reg(32'h0000_0400, __addr_stride[31:0]);\n\t\tdpi_reg(32'h0000_0200, 32'h0);\n\t\tdpi_opr(\n\t\t        0,4,\n\t\t        0,0,0,0,\n\t\t        0,0,0,0,\n\t\t        0,3,3,\n\t\t        3,1,5,\n\t\t        0,5,5,\n\t\t        0,5,5,\n\t\t        0,5,5\n\t\t);\n\t\tdpi_reg(32'h0000_0001, 32'h0);\n\tend\nendtask\n\ntask upu2_cp_prog;\n\tinteger wi;\n\tbegin\n\t\tcpi_reg(`RADR_STAT1_MASK2, 16'h0100, 10'h000);\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_IDLT, `M00_PLS0, 10'h0, 14'h0);\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h0);\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h1);\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h2);\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h3);\n\t\tfor (wi = 0; wi < UPU2_CP_DELAY; wi = wi + 1)\n\t\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h5);\n\t\tcpi_reg(`RADR_CNT0_START,  16'h0000,                14'h5);\n\t\tcpi_reg(`RADR_CNT0_ENDXX, __upu2_tick_end[15:0],    14'h5);\n\t\tcpi_reg(`RADR_STAT1_MASK1, 16'h0001,                14'h5);\n\t\tcpi_reg(`RADR_CNT0_MISCX,  CntMisc_cfg0_loop[15:0], 14'h5);\n\t\tcpi_pcs(`PCS_NOX, `M10_BF, `M01_ADDR, `M00_PLS1, UPU2_CP_LOOP[9:0], 14'h4);\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_ADDR, `M00_PLS0, UPU2_CP_IDLE[9:0], 14'h0);\n\tend\nendtask\n\ntask upu2_dp_prog;\n\tbegin\n\t\tdpi_opr(0,0, 0,0,0,0, 0,0,0,0, 0,5,5, 0,5,5, 0,5,5, 0,5,5, 0,5,5);\n\t\tdpi_reg(32'h0000_0800, __w_addr_start[31:0]);\n\t\tdpi_reg(32'h0000_0400, __addr_stride[31:0]);\n\t\tdpi_reg(32'h0000_0200, 32'h0000_0000);\n\t\tdpi_opr(\n\t\t        0,4,\n\t\t        0,0,0,0,\n\t\t        0,0,0,0,\n\t\t        0,3,3,\n\t\t        3,1,5,\n\t\t        0,5,5, 0,5,5, 0,5,5\n\t\t);\n\t\tdpi_reg(32'h0000_0001, 32'h0);\n\tend\nendtask\n\ntask dsw_prog;\n\tbegin\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO0, 32'h0000_0555);\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO4, 32'h3000_0000);\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO5, 32'h0000_0214);\n\t\tdsw_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS0, `BRH1_PLS0, 9'h0,\n\t\t             `ALU_UADD, `ALU_BREV,\n\t\t             `WSEL_0, `WSEL_0, `WSEL_0,\n\t\t             `WSEL_0, `WSEL_0, `WSEL_0,\n\t\t             `RSEL_0, `RSEL_0, `RSEL_0,\n\t\t             `RSEL_0, `RSEL_0, `RSEL_0);\n\t\tinst_num_dsw = 4;\n\tend\nendtask\n\ntask uctl_prog;\n\tbegin\n\t\tupu_medm_reg(`WS_INST, `WD_SDO9, 32'h00000800);\n\t\tupu_medm_reg(`WS_INST, `WD_SDO6, 32'h00200802);\n\t\tupu_medm_reg(`WS_INST, `WD_SDO5, 32'h00100015);\n\t\tupu_medm_reg(`WS_INST, `WD_SDO5, 32'h0000_0000);\n\n\t\tupu_medm_reg(`WS_INST, `WD_STMSK, 32'h0000_0001);\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UCTL_RUN_END[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNTMS, {16'h00, UctlCntMisc_cfg[15:0]});\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_PLS1, 9'h0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t             `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t             `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0);\n\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UCTL_SIM_END[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNTMS, {16'h00, UctlCntMisc_cfg[15:0]});\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_PLS1, 9'h0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t             `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t             `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0);\n\t\tupu_medm_reg(`WS_SIMEND, `WD_ALUC, 32'h0);\n\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS0, `BRH1_ADDR, 9'd0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t             `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t             `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0);\n\t\tinst_num_uctl = 13;\n\tend\nendtask\n\ninteger pi2;\n\ninitial begin\n\t$display(\"\\n>>> UASM_run start: compile case - coremark_M4\\n\");\n\t$display(\"M4 matrix_mul_matrix N=%0d dots=%0d II=1 fill=%0d\", M4_N, M4_DOTS, M4_NFILL);\n\n\tcp_iram_hex = $fopen(UPU0_CIRAM_INITF, \"w\");\n\tdp_iram_hex = $fopen(UPU0_DIRAM_INITF, \"w\");\n\tupu0_cp_prog();\n\tupu0_dp_prog();\n\tfor (pi2 = inst_num_upu0cp; pi2 < IRAM_MIN_ROWS; pi2 = pi2 + 1)\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_ADDR, `M00_PLS0, M4_CP_IDLE[9:0], 14'h000);\n\t$fclose(cp_iram_hex);\n\tfor (pi2 = inst_num_upu0dp; pi2 < IRAM_MIN_ROWS; pi2 = pi2 + 1)\n\t\t$fdisplay(dp_iram_hex, \"%019h\", 76'h0);\n\t$fclose(dp_iram_hex);\n\t$display(\"compiled upu0 prog.\\n\");\n\n\tcp_iram_hex = $fopen(UPU1_CIRAM_INITF, \"w\");\n\tupu1_cp_prog();\n\tfor (pi2 = UPU1_CP_USED; pi2 < IRAM_MIN_ROWS; pi2 = pi2 + 1)\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_ADDR, `M00_PLS0, UPU1_CP_IDLE_A, 14'h0);\n\t$fclose(cp_iram_hex);\n\tdp_iram_hex = $fopen(UPU1_DIRAM_INITF, \"w\");\n\tupu1_dp_prog();\n\tfor (pi2 = UPU1_DP_USED; pi2 < IRAM_MIN_ROWS; pi2 = pi2 + 1)\n\t\t$fdisplay(dp_iram_hex, \"%019h\", 76'h0);\n\t$fclose(dp_iram_hex);\n\t$display(\"compiled upu1 prog.\\n\");\n\n\tcp_iram_hex = $fopen(UPU2_CIRAM_INITF, \"w\");\n\tupu2_cp_prog();\n\tfor (pi2 = UPU2_CP_USED; pi2 < IRAM_MIN_ROWS; pi2 = pi2 + 1)\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_ADDR, `M00_PLS0, UPU2_CP_IDLE[9:0], 14'h0);\n\t$fclose(cp_iram_hex);\n\tdp_iram_hex = $fopen(UPU2_DIRAM_INITF, \"w\");\n\tupu2_dp_prog();\n\tfor (pi2 = UPU2_DP_USED; pi2 < IRAM_MIN_ROWS; pi2 = pi2 + 1)\n\t\t$fdisplay(dp_iram_hex, \"%019h\", 76'h0);\n\t$fclose(dp_iram_hex);\n\t$display(\"compiled upu2 prog.\\n\");\n\n\tdsw_medm_hex = $fopen(DSW_IRAM_INITF, \"w\");\n\tdsw_prog();\n\tfor (pi2 = 0; pi2 < ((1 << 10) - inst_num_dsw); pi2 = pi2 + 1)\n\t\t$fdisplay(dsw_medm_hex, \"%016h\", 64'h0);\n\t$fclose(dsw_medm_hex);\n\t$display(\"compiled dsw prog.\\n\");\n\n\tupu_medm_hex = $fopen(UCTL_IRAM_INITF, \"w\");\n\tuctl_prog();\n\tfor (pi2 = 0; pi2 < ((1 << UCTL_IADR_WIDTH) - inst_num_uctl); pi2 = pi2 + 1)\n\t\t$fdisplay(upu_medm_hex, \"%h\", 64'h0);\n\t$fclose(upu_medm_hex);\n\t$display(\"compiled uctl prog.\\n\");\n\n\tinit_mb();\n\t$display(\"compiled mb.\\n\");\n\t#10;\n\t$display(\">>> UASM_run end: coremark_M4\\n\");\nend\n\n// t=0 dummy (absorbs rx vld skew). Then each row is 4 pairs and a zero.\nfunction integer m4_word;\n\tinput integer t;\n\tinteger rel;\n\tinteger grp;\n\tinteger kk;\n\tinteger ii;\n\tinteger jj;\n\tinteger a;\n\tinteger b;\n\tbegin\n\t\t// t=0 dummy. Then 16 groups of 4 pairs + a zero.\n\t\t// A[i*N+k]=i*N+k+1. B[k*N+j]=5+12*k+3*j.\n\t\tif (t <= 0)\n\t\t\tm4_word = 0;\n\t\telse if (t < 1 + 5 * M4_DOTS) begin\n\t\t\trel = t - 1;\n\t\t\tif ((rel % 5) == 4)\n\t\t\t\tm4_word = 0;\n\t\t\telse begin\n\t\t\t\tgrp = rel / 5;\n\t\t\t\tkk = rel % 5;\n\t\t\t\tii = grp / M4_N;\n\t\t\t\tjj = grp % M4_N;\n\t\t\t\ta = ii * M4_N + kk + 1;\n\t\t\t\tb = 5 + 12 * kk + 3 * jj;\n\t\t\t\tm4_word = (b << 16) | a;\n\t\t\tend\n\t\tend\n\t\telse\n\t\t\tm4_word = 0;\n\tend\nendfunction\n\ninteger udm_mbN_init_file;\ninteger udm_file;\ninteger udm_idx;\ninteger w;\n\ntask init_mb;\n\tbegin\n\t\t#1;\n\t\tfor (udm_file = 0; udm_file <= 11; udm_file = udm_file + 1) begin\n\t\t\tcase (udm_file)\n\t\t\t\t0:  udm_mbN_init_file = $fopen(\"./run/in/udm_mb0_init.hex\",  \"w\");\n\t\t\t\t1:  udm_mbN_init_file = $fopen(\"./run/in/udm_mb1_init.hex\",  \"w\");\n\t\t\t\t2:  udm_mbN_init_file = $fopen(\"./run/in/udm_mb2_init.hex\",  \"w\");\n\t\t\t\t3:  udm_mbN_init_file = $fopen(\"./run/in/udm_mb3_init.hex\",  \"w\");\n\t\t\t\t4:  udm_mbN_init_file = $fopen(\"./run/in/udm_mb4_init.hex\",  \"w\");\n\t\t\t\t5:  udm_mbN_init_file = $fopen(\"./run/in/udm_mb5_init.hex\",  \"w\");\n\t\t\t\t6:  udm_mbN_init_file = $fopen(\"./run/in/udm_mb6_init.hex\",  \"w\");\n\t\t\t\t7:  udm_mbN_init_file = $fopen(\"./run/in/udm_mb7_init.hex\",  \"w\");\n\t\t\t\t8:  udm_mbN_init_file = $fopen(\"./run/in/udm_mb8_init.hex\",  \"w\");\n\t\t\t\t9:  udm_mbN_init_file = $fopen(\"./run/in/udm_mb9_init.hex\",  \"w\");\n\t\t\t\t10: udm_mbN_init_file = $fopen(\"./run/in/udm_mb10_init.hex\", \"w\");\n\t\t\t\t11: udm_mbN_init_file = $fopen(\"./run/in/udm_mb11_init.hex\", \"w\");\n\t\t\t\tdefault: udm_mbN_init_file = 0;\n\t\t\tendcase\n\t\t\tfor (udm_idx = 0; udm_idx <= 2**10 - 1; udm_idx = udm_idx + 1) begin\n\t\t\t\tw = 32'h0;\n\t\t\t\tif (udm_file == 0 && udm_idx >= M4_ADDR0 && udm_idx < M4_ADDR0 + M4_STREAM)\n\t\t\t\t\tw = m4_word(udm_idx - M4_ADDR0);\n\t\t\t\tif (udm_file == 0)\n\t\t\t\t\t__test_in[udm_idx] = w;\n\t\t\t\t$fdisplay(udm_mbN_init_file, \"%08h\", w);\n\t\t\tend\n\t\t\t$fclose(udm_mbN_init_file);\n\t\tend\n\tend\nendtask\n\n// ============================================================================\n// EoF\n// ============================================================================\n"
-import argparse, sys
-from pathlib import Path
-CASE = "coremark_M4"
-V_REL = "app/benchmark/CoreMark/03_coremark_M4/coremark_M4.v"
-EXPECT = [290, 320, 350, 380, 658, 736, 814, 892, 1026, 1152, 1278, 1404, 1394, 1568, 1742, 1916]
-
-def repo_root():
-    here = Path(__file__).resolve()
-    for p in [here.parent, *here.parents]:
-        if (p / "run" / "out").is_dir() and (p / "run" / "scripts").is_dir():
-            return p
-    return Path.cwd()
-
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("root", nargs="?", default=None)
-    ap.add_argument("--log0", default="run/out/dsw_di1.log")
-    ap.add_argument("--no-perf", action="store_true")
-    args = ap.parse_args()
-    base = Path(args.root).resolve() if args.root else repo_root()
-    sys.path.insert(0, str(base / "run" / "scripts"))
-    from checker_lib import compare_exact, fail_no_expect, fail_stub, is_stub_asm_text
-    vpath = base / V_REL
-    print("=================================== ")
-    print(f"{CASE} A-grade bitmatch check")
-    if is_stub_asm_text(_ASM_TEXT):
-        return fail_stub(CASE, vpath)
-    if EXPECT is None:
-        return fail_no_expect(CASE)
-    print(f"C expect n={len(EXPECT)}")
-    di1 = base / "run/out/dsw_di1.log"
-    do28 = base / "run/out/dsw_do28.log"
-    log0 = base / args.log0
-    if args.log0 == "run/out/dsw_di1.log":
-        log0 = di1 if di1.is_file() else do28
-    r = compare_exact(f"C vs {log0.name} ({CASE})", EXPECT, log0)
-    print("=== SUMMARY ===")
-    print(f"bit_match     : {r['match']}")
-    print(f"bit_mismatch  : {r['mismatch']}")
-    print(f"extra_beats   : {r['extra']}")
-    print(f"missing_beats : {r['missing']}")
-    print(f"RESULT        : {'PASS' if r['pass'] else 'FAIL'}")
-    print("=================================== ")
-    if not getattr(args, "no_perf", False):
-        from checker_lib import report_dsw_performance
-        _in_n = len(EXPECT) if EXPECT is not None else 0
-        report_dsw_performance(
-            f"{log0.name} / expect",
-            log0,
-            input_num=_in_n,
-            base=base,
-            max_beats=_in_n if _in_n > 0 else None,
-        )
-    return 0 if r["pass"] else 1
-
-if __name__ == "__main__":
-    sys.exit(main())
+#!/usr/bin/env python3
+"""Compare a UPC case's published reference streams with a simulation run."""
+
+from pathlib import Path
+import sys
+
+# Each entry declares a label, a case reference file, and a simulation log.
+STREAMS = (
+    ("result", "ref_out.hex", "run/out/dsw_di1.log"),
+)
+# Set the input count when it differs from the number of reference words.
+INPUT_NUM = None
+
+
+def main() -> int:
+    case_dir = Path(__file__).resolve().parent
+    for root in case_dir.parents:
+        scripts = root / "run" / "scripts"
+        if case_dir.is_relative_to(root / "app") and (scripts / "release_bitmatch.py").is_file():
+            sys.path.insert(0, str(scripts))
+            from release_bitmatch import check_streams
+
+            case = case_dir.relative_to(root / "app").as_posix()
+            runtime_root = root
+            # The optional path is the root of a full UPC repository copy.
+            if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
+                runtime_root = Path(sys.argv[1]).resolve()
+            return check_streams(case, STREAMS, runtime_root, input_num=INPUT_NUM)
+    print("reason: checker requires its case directory under app/ and the UPC check library")
+    print("RESULT: FAIL")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

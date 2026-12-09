@@ -16,6 +16,10 @@ import re
 import sys
 from typing import List, Dict, Optional, Tuple
 
+import prog_hex
+from release_bitmatch import dsw_rows
+prog_hex.install()
+
 
 def _configure_text_output():
     """Prefer UTF-8 terminal output on Windows consoles."""
@@ -340,11 +344,11 @@ class CheckResult:
         result_str = "PASS" if self.passed else "FAIL"
         if fmt == 'text':
             L.append(f"{sep*48}")
-            L.append(f"RESULT: {result_str}")
+            L.append(f"subcheck: {result_str}")
             L.append(f"{sep*48}")
         else:
             L.append(f"---")
-            L.append(f"**RESULT: {result_str}**")
+            L.append(f"**subcheck: {result_str}**")
 
         return "\n".join(L)
 
@@ -370,60 +374,8 @@ def _hex_to_int(s: str) -> int:
 def parse_dsw_log(path: str,
                   diagnostics: Optional[List[Tuple[str, str]]] = None,
                   strict: bool = False) -> List[DswLine]:
-    """
-    Parse a dsw_doN.log or dsw_diN.log file.
-
-    Format:
-      # cyc data vld rdy  or  # cyc vld data rdy
-      0 00000000 0 1
-      0 0 00000000 1
-      ...
-    """
-    lines = []
-    skipped = 0
-    first_skip = ""
-    with open(path, 'r', encoding='utf-8') as f:
-        for lineno, raw in enumerate(f, 1):
-            raw = raw.strip()
-            if not raw or raw.startswith('#'):
-                continue
-            parts = raw.split()
-            if len(parts) < 4:
-                skipped += 1
-                if not first_skip:
-                    first_skip = f"line {lineno}: expected 4 columns, got {len(parts)}"
-                continue
-            modern_order = parts[1] in ('0', '1') and parts[2] not in ('0', '1')
-            vld_token, data_token = (parts[1], parts[2]) if modern_order else (parts[2], parts[1])
-            if vld_token == '1':
-                try:
-                    int(data_token, 16)
-                except ValueError as exc:
-                    raise ValueError(f'{os.path.basename(path)}: line {lineno}: 有效拍数据未知或非法: {raw}') from exc
-            try:
-                cyc = int(parts[0])
-                # cyc vld data rdy vs cyc data vld rdy
-                if parts[1] in ("0", "1") and parts[2] not in ("0", "1"):
-                    vld = int(parts[1])
-                    data = _hex_to_int(parts[2])
-                    rdy = int(parts[3])
-                else:
-                    data = _hex_to_int(parts[1])
-                    vld = int(parts[2])
-                    rdy = int(parts[3])
-                lines.append(DswLine(cyc, data, vld, rdy))
-            except (ValueError, IndexError):
-                skipped += 1
-                if not first_skip:
-                    first_skip = f"line {lineno}: parse failed: {raw}"
-                continue
-    if skipped:
-        msg = f"{os.path.basename(path)} skipped {skipped} malformed line(s); first: {first_skip}"
-        if strict:
-            raise ValueError(msg)
-        if diagnostics is not None:
-            diagnostics.append(("WARN", msg))
-    return lines
+    return [DswLine(cycle, value or 0, valid, ready)
+            for _, cycle, valid, value, ready in dsw_rows(Path(path), legacy=True)]
 
 
 def parse_ref_hex(path: str,
@@ -713,7 +665,6 @@ def write_report_md(result: CheckResult, out_path: str) -> str:
 
 
 from pathlib import Path
-import prog_hex
 import atexit
 import shutil
 import subprocess
@@ -952,7 +903,8 @@ def main():
     args = parser.parse_args()
     root = resolve_root(args.root_override or args.root)
     atexit.register(save_public_run_artifacts, root)
-    params = [0x20, 0x10, 0x1, 0x1, 0x200, 0x5555ffff]
+    params = [int(word, 16) for word in
+              (root / "run/out/l1_parameters.txt").read_text(encoding="utf-8").split()]
     if len(params) != 6:
         raise ValueError("本次参数必须为 N、偏移、步长、shift、t、SAT 六项")
     if any(word < 0 or word > 0xffffffff for word in params):
@@ -976,7 +928,10 @@ def main():
     reports, results, finishes = [], [], []
     for index, (name, prefix, mra_di, input_do, result_di, used_upus) in enumerate(CHANNELS):
         out = root / "run/out"
-        start, finish = uctl_window(out / f"{prefix}uctl_inst.log", prog_hex.words(root, "uctl", upt=prog_hex.upt_index(prefix)))
+        start, finish = uctl_window(
+            out / f"{prefix}uctl_inst.log",
+            prog_hex.words(root, "uctl", upt=prog_hex.upt_index(prefix)),
+        )
         incoming, _c_expected = run_c_reference(root, prefix, params)
         reference = Path(__file__).resolve().with_name("ref_out.hex")
         expected = load_words(reference)
@@ -985,7 +940,10 @@ def main():
         returned, _ = require_stream(out / f"{prefix}dsw_di20.log", incoming, finish)
         route = ({0: 21, 26: 3, 28: 2} if not prefix else
                  {8: 21, 10: 10, 12: 11, 13: 12, 26: 9, 28: 14})
-        check_route_image(prog_hex.words(root, "dsw", upt=prog_hex.upt_index(prefix)), route)
+        check_route_image(
+            prog_hex.words(root, "dsw", upt=prog_hex.upt_index(prefix)),
+            route,
+        )
         if any(read_cycle <= addr_cycle for (addr_cycle, _), (read_cycle, _) in zip(mra_source, returned)):
             raise ValueError(f"{name} 读返回早于对应地址接受")
         log_path = out / f"{prefix}dsw_di{result_di}.log"

@@ -1,26 +1,28 @@
-#include <stdint.h>
+/* cumsum_fp32 — 含自身的前缀和。 */
 #include <stdio.h>
 
-/* 含自身的前缀和，uint32 回绕。 */
-void cumsum(const int32_t *x, int32_t *y, int n)
-{
-    int i;
-    uint32_t acc = 0;
-    for (i = 0; i < n; i++) {
-        acc += (uint32_t)x[i];
-        y[i] = (int32_t)acc;
-    }
+void cumsum_fp32(const float* x, float* y, int n) {
+  int i;
+  float acc = 0.f;
+  /* 迭代间有依赖：第 i 次的 acc -> 第 i+1 次加法；更新后的 acc -> y[i]。
+   * 写 y 不覆盖后续输入；依赖通过 acc 传递，不回读 y[i-1]。
+   */
+  for (i = 0; i < n; ++i) {
+    acc += x[i];
+    y[i] = acc;
+  }
 }
 
-int main(void)
-{
-    int32_t x[4] = {1, 2, 3, -1};
-    int32_t y[4];
-    cumsum(x, y, 4);
-    if (y[0] != 1 || y[1] != 3 || y[2] != 6 || y[3] != 5) {
-        printf("FAIL ah07_cumsum\n");
-        return 1;
-    }
-    printf("PASS ah07_cumsum\n");
-    return 0;
+/* 修订 2026-11-02：统一FP32入口；main只准备数据并调用，独立验证不混入算子。 */
+#ifndef AIHOT_NO_MAIN
+int main(void) {
+  const int n = 64;
+  float x[n], y[n];
+  for (int i = 0; i < n; ++i) {
+    x[i] = (float)(i % 17 - 8) * 0.125f;
+  }
+  cumsum_fp32(x, y, n);
+  printf("cumsum_fp32: n=%d, y[last]=%.9g\n", n, y[n - 1]);
+  return 0;
 }
+#endif

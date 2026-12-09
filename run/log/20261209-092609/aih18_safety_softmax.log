@@ -1,0 +1,41 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih18_safety_softmax
+
+@ 2. compiling sw 
+cp ./app/aih18_safety_softmax/aih18_safety_softmax.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp uasm_ref ah18_safety_softmax_layout.txt
+cp ./app/aih18_safety_softmax/ref_out.hex ./run/out/ref_out.hex
+./app/aih18_safety_softmax/ah18_safety_softmax_check.py
+ah18_safety_softmax 纯 Heavy
+dtype          : fp32
+UPT0           : C=2 input=128 T=798 ALU_II=12.46875 steady=None max_abs_err=1.49011612e-08 ULP=2
+UPT1           : C=4 input=256 T=798 ALU_II=12.46875 steady=None max_abs_err=1.49011612e-08 ULP=2
+alu count      : 2 (UPT0)
+input num      : 128
+per-alu ii     : 12.46875 alu*cyc/input
+e2e delay      : 798 cycles
+e2e throughput : 6.234375 cyc/input
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 10.6s  ; 5-check result: 0.5s  total: 11.2s
+check result: PASS
+

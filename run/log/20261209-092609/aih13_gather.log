@@ -1,0 +1,68 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih13_gather
+
+@ 2. compiling sw 
+cp ./app/aih13_gather/aih13_gather.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+synth ah13_parameters.txt
+cp ./app/aih13_gather/ref_out.hex ./run/out/ref_out.hex
+./app/aih13_gather/ah13_gather_check.py
+case artifacts : /tmp/u2-p1ayclc_/20261209-093410-171391
+ah13_gather：FP32 32x32嵌入查找（Heavy / UPT0）
+root           : /tmp/u2-p1ayclc_/20261209-093410-171391
+reference      : cmodel
+写入端点       : 业务写口地址/数据接受；不添加输出核验回读
+writeback      : True / {'output0/write_address': 1024, 'output0/write_data': 1024}
+
+=== cmodel vs UPU (Heavy / UPT0) ===
+ref : /tmp/u2-p1ayclc_/20261209-093410-171391/run/out/cmodel.hex (1024 words)
+log : /tmp/u2-p1ayclc_/20261209-093410-171391/run/out/dsw_di5.log (1024 vld=1 beats)
+compare_len : 1024
+bit_match   : 1024
+bit_mismatch: 0
+extra_beats : 0
+missing_beats: 0
+
+=== NUMERICAL (cmodel / standard C) ===
+model vs C bits: 0 differences
+UPU vs C bits  : 0 differences
+max abs error  : 0 (cmodel vs standard C)
+
+=== PERFORMANCE (Heavy / UPT0) ===
+upu count      : 4
+核型与分工     : 3 Heavy + 1 Medm，包含业务写地址核
+input num      : 1024
+net throughput : 1.97 cyc/result (write-data DI)
+e2e start      : cyc=0 (uctl first inst after reset)
+e2e end        : cyc=2091 (last vld beat cyc=2091 最后业务写事务接受)
+e2e delay      : 2091 cycles
+e2e throughput : 2.042 cyc/input (e2e_delay / input_num)
+
+=== SUMMARY ===
+bit_match     : 1024
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 13.3s  ; 5-check result: 0.6s  total: 14.0s
+check result: PASS
+

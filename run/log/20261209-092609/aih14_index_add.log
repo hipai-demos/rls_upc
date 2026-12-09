@@ -1,0 +1,70 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih14_index_add
+
+@ 2. compiling sw 
+cp ./app/aih14_index_add/aih14_index_add.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+synth ah14_parameters.txt
+cp ./app/aih14_index_add/ref_out.hex ./run/out/ref_out.hex
+./app/aih14_index_add/ah14_index_add_check.py
+case artifacts : /tmp/u2-95y43mde/20261209-093422-153259
+ah14_index_add：FP32 16x16 IndexAdd（Heavy / UPT0）
+root           : /tmp/u2-95y43mde/20261209-093422-153259
+reference      : cmodel
+写入端点       : 业务写口地址/数据接受；不添加输出核验回读
+writeback      : True / {'output0/write_address': 256, 'output0/write_data': 256}
+行内II         : {'val读取': [1], 'out读取': [1], 'val返回': [1], 'out返回': [1], 'FADD结果': [1], '写地址': [1], '写数据': [1]} cyc/element
+行首间隔       : {'val读取': [89], 'out读取': [89], 'val返回': [89], 'out返回': [89], 'FADD结果': [89], '写地址': [89], '写数据': [89]} cyc/row
+同地址写后再读 : 最小596拍（UDM写接受到后次读源）
+
+=== cmodel vs UPU (Heavy / UPT0) ===
+ref : /tmp/u2-95y43mde/20261209-093422-153259/run/out/cmodel.hex (256 words)
+log : /tmp/u2-95y43mde/20261209-093422-153259/run/out/dsw_di7.log (256 reconstructed final output words)
+compare_len : 256
+bit_match   : 256
+bit_mismatch: 0
+extra_beats : 0
+missing_beats: 0
+
+=== NUMERICAL (cmodel / standard C) ===
+model vs C bits: 0 differences
+UPU vs C bits  : 0 differences
+max abs error  : 0 (cmodel vs standard C)
+
+=== PERFORMANCE (Heavy / UPT0) ===
+upu count      : 4
+input num      : 256
+net throughput : 5.294 cyc/result (write-data DI)
+e2e start      : cyc=0 (uctl first inst after reset)
+e2e end        : cyc=1463 (last vld beat cyc=1463 写源DI接受；UDM写接受晚1拍)
+e2e delay      : 1463 cycles
+e2e throughput : 5.715 cyc/input (e2e_delay / input_num)
+
+=== SUMMARY ===
+bit_match     : 256
+bit_mismatch  : 0
+extra_beats   : 0
+missing_beats : 0
+RESULT        : PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 11.1s  ; 5-check result: 0.6s  total: 11.8s
+check result: PASS
+

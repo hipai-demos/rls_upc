@@ -1,47 +1,64 @@
-#include "cw_int.h"
+/* ============================================================================
+ * File: cw15_lagrange_interpolation.c
+ * Description:
+ *     Lagrange polynomial interpolation in FP32.
+ *     Returns 0.0f when n <= 0 or any duplicate knot causes den == 0.0f.
+ * Revision:
+ *     r0p0: Integer Q15 version. 2026/10/04
+ *     r0p1: Restore native FP32 clean C with cubic polynomial & zero-den selftest. 2026/11/26
+ * ============================================================================ */
 
-/* Lagrange interpolation. Each basis factor is Q15.
- * A zero denominator returns 0 for the whole call.
- */
-int32_t lagrange_interpolation(const int32_t *xp, const int32_t *yp, int32_t n, int32_t x)
+float lagrange_interpolation(const float *xp, const float *yp, int n, float x)
 {
-    int32_t i, j;
-    int32_t y = 0;
-    for (i = 0; i < n; i++) {
-        int32_t li = CW_Q15;
-        for (j = 0; j < n; j++) {
-            int32_t den;
-            int32_t factor;
-            if (i == j) continue;
+    int i, j;
+    float y = 0.0f;
+    if (n <= 0) {
+        return 0.0f;
+    }
+    for (i = 0; i < n; ++i) {
+        float li = 1.0f;
+        for (j = 0; j < n; ++j) {
+            float den;
+            if (i == j) {
+                continue;
+            }
             den = xp[i] - xp[j];
-            if (den == 0) return 0;
-            factor = cw_sat32((((int64_t)x - xp[j]) << 15) / den);
-            li = cw_q15_mul(li, factor);
+            if (den == 0.0f) {
+                return 0.0f;
+            }
+            li *= (x - xp[j]) / den;
         }
-        y = cw_sat32((int64_t)y + (((int64_t)yp[i] * li) >> 15));
+        y += yp[i] * li;
     }
     return y;
 }
 
-/* ---- freestanding selftest (rdcycle latency) ---- */
+#if !defined(CASE_NO_MAIN) && !defined(L1_REFERENCE_ONLY)
+#include <math.h>
 #include <stdio.h>
-#include <stdint.h>
-#include <string.h>
-#include "perf_monitor.h"
+
+static float poly(float x)
+{
+    return 0.5f * x * x * x - 1.5f * x * x + 2.0f * x - 3.0f;
+}
 
 int main(void)
 {
-    int32_t xp[2] = {0, 10}, yp[2] = {0, 100};
-    int32_t y;
-    uint64_t t0, t1;
+    const float xp[4] = {-2.0f, -0.5f, 1.0f, 3.0f};
+    const float dup[3] = {1.0f, 1.0f, 2.0f};
+    float yp[4];
+    int i;
     int fail = 0;
 
-    t0 = perf_monitor_start();
-    y = lagrange_interpolation(xp, yp, 2, 5);
-    t1 = perf_monitor_end();
-    if (y != 50)
-        fail = 1;
-    printf("LAT lagrange_interpolation cycles=%u\n", (unsigned)(t1 - t0));
-    printf(fail ? "lagrange_interpolation: FAIL\n" : "lagrange_interpolation: PASS\n");
+    for (i = 0; i < 4; ++i) {
+        yp[i] = poly(xp[i]);
+    }
+    if (fabsf(lagrange_interpolation(xp, yp, 4, 0.25f) - poly(0.25f)) > 1e-5f) fail = 1;
+    if (fabsf(lagrange_interpolation(xp, yp, 4, 2.0f) - poly(2.0f)) > 1e-5f) fail = 1;
+    if (lagrange_interpolation(dup, yp, 3, 1.5f) != 0.0f) fail = 1;
+    if (lagrange_interpolation(xp, yp, 0, 1.0f) != 0.0f) fail = 1;
+
+    printf("lagrange_interpolation(fp32, n=4): %s\n", fail ? "FAIL" : "PASS");
     return fail;
 }
+#endif

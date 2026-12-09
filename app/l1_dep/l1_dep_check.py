@@ -7,6 +7,7 @@
 # 修订：r0p7，Codex，2026/10/26。合并两套 dep，按完整实现统计 UPU，
 # 复用原 DI 解析、有效结果比较和性能口径，增加本次镜像及共同结束核对。
 """l1_dep：同次检查 UPT0 Heavy 和 UPT1 Medm 的完整有序结果流。"""
+# 修订 2026-11-30，Codex：性能段输出本实现的 uint32 主精度。
 
 from __future__ import annotations
 
@@ -23,8 +24,8 @@ from zoneinfo import ZoneInfo
 IN_LEN = 32
 # 一个物理 UPU 的 CP/DP 合计一次；DSW、UCTL 和闲置核不计入。
 CHANNELS = (
-    ("Heavy / UPT0", "", "dsw_di0.log", "ref_out.hex", ((0, 0),)),
-    ("Medm / UPT1", "upt1_", "dsw_di8.log", "ref_out.hex", ((1, 4),)),
+    ("Heavy / UPT0", "", "dsw_di0.log", "ref_out0.hex", ((0, 0),)),
+    ("Medm / UPT1", "upt1_", "dsw_di8.log", "ref_out1.hex", ((1, 4),)),
 )
 
 
@@ -85,7 +86,7 @@ def parse_ref_hex(path: Path) -> list[int]:
 
 
 def check_input_images(root: Path) -> tuple[int, int, int]:
-    params = [0x20, 0x1, 0x1]
+    params = parse_ref_hex(root / "run/out/l1_parameters.txt")
     if len(params) != 3 or params[0] != IN_LEN:
         raise ValueError(f"参数不符合固定 32 项 dep 合同：{params}")
     n, init0, init1 = params
@@ -175,12 +176,19 @@ def compute_performance(name, log_path, pairs, uctl_start_cyc, in_len, used_upus
     gaps = [right - left for left, right in zip(cycs, cycs[1:])]
     end = cycs[-1] + 2 if cycs else None
     delay = end - uctl_start_cyc if end is not None else None
+    unique_upus = set(used_upus)
+    heavy_count = sum(1 for _, core in unique_upus if 0 <= core < 4)
+    medm_count = sum(1 for _, core in unique_upus if 4 <= core < 8)
+    alu_count = heavy_count + 2 * medm_count
+    net_tp = sum(gaps) / len(gaps) if gaps else None
     return {
-        "name": name, "log": log_path, "upu_count": len(set(used_upus)),
+        "name": name, "log": log_path, "upu_count": len(unique_upus),
+        "heavy_count": heavy_count, "medm_count": medm_count, "alu_count": alu_count,
         "input_num": in_len, "n_out": len(pairs), "gaps": gaps,
         "first_out_cyc": cycs[0] if cycs else None,
         "last_out_cyc": cycs[-1] if cycs else None,
-        "net_throughput": sum(gaps) / len(gaps) if gaps else None,
+        "net_throughput": net_tp,
+        "per_alu_ii": net_tp * alu_count if net_tp is not None and alu_count > 0 else None,
         "uctl_start_cyc": uctl_start_cyc, "e2e_end_cyc": end,
         "e2e_delay": delay, "e2e_throughput": delay / in_len if delay is not None else None,
     }
@@ -188,12 +196,18 @@ def compute_performance(name, log_path, pairs, uctl_start_cyc, in_len, used_upus
 
 def print_performance_row(row):
     print(f"=== PERFORMANCE ({row['name']}) ===")
-    print(f"upu count      : {row['upu_count']}")
+    print("dtype          : uint32")
+    print(
+        f"alu count      : {row['alu_count']} "
+        f"({row['heavy_count']} Heavy + {row['medm_count']} Medm; {row['upu_count']} UPU cores)"
+    )
     print(f"log            : {row['log']} ({row['n_out']} vld=1 beats)")
     print(f"input num      : {row['input_num']}")
     print(f"first / last   : {row['first_out_cyc']} / {row['last_out_cyc']}")
     value = row['net_throughput']
     print(f"net throughput : {value:.4g} cyc/result" if value is not None else "net throughput : N/A")
+    pii = row.get('per_alu_ii')
+    print(f"per-alu ii     : {pii:.4g} alu*cyc/result" if pii is not None else "per-alu ii     : N/A")
     print(f"e2e start      : cyc={row['uctl_start_cyc']} (uctl first inst after reset)")
     print(f"e2e end        : cyc={row['e2e_end_cyc']} (last vld beat + 2 原统计补偿)")
     print(f"e2e delay      : {row['e2e_delay']} cycles")
@@ -231,7 +245,6 @@ def read_simulation_log(root: Path) -> str:
 
 
 def save_public_run_artifacts(root: Path):
-    return
     """独立目录已经保留本次产物；仅公共串行运行需要逐例保存。"""
     source = Path(__file__).resolve().parent
     repo = next(parent for parent in source.parents if (parent / "run_all.py").is_file())
@@ -246,7 +259,7 @@ def save_public_run_artifacts(root: Path):
     if current.is_file() and current.is_relative_to(root) and not current.is_relative_to(root / "run/out"):
         shutil.copy2(current, destination / "simulation.log")
     for name in ("l1_dep.c", "l1_dep.v", "l1_dep_check.py"):
-        shutil.copy2(source / name, destination / name)
+        if (source / name).is_file(): shutil.copy2(source / name, destination / name)
     print(f"case artifacts : {destination}", flush=True)
 
 
@@ -267,7 +280,7 @@ def main() -> int:
     simulation = read_simulation_log(root)
     if ">> Simulation Start" not in simulation or ">> Simulation End" not in simulation:
         raise ValueError("模型日志缺少正常启动/结束标记")
-    expected = None if args.perf else parse_ref_hex(Path(__file__).resolve().with_name("ref_out.hex"))
+    expected = None if args.perf else run_c_reference(root, n, init0, init1)
     print(f"l1_dep：同次运行 Heavy/UPT0 + Medm/UPT1；N={n}；种子={init0:08x}/{init1:08x}")
     print(f"root           : {root}")
     rows, comparisons, finishes, report = [], [], [], []
@@ -283,11 +296,13 @@ def main() -> int:
         row = compute_performance(name, path, pairs, start, n, used_upus)
         rows.append(row)
         accepted = all(beat.rdy == 1 for beat in trace if beat.vld)
-        timing_ok = (len(pairs) == n and all(gap == 2 for gap in row["gaps"])
+        timing_ok = (len(pairs) == n and all(gap == 1 for gap in row["gaps"])
                      and row["first_out_cyc"] >= start and finish - row["last_out_cyc"] >= 40
                      and trace[-1].cyc >= finish and observed >= finish)
         channel_pass = accepted and timing_ok
         if expected is not None:
+            if parse_ref_hex(root / "run/out" / reference) != expected:
+                raise ValueError(f"{name}：生成参考与本次独立 C 不一致")
             compared = compare(expected, pairs, name)
             comparisons.append(compared)
             channel_pass = channel_pass and compared["pass"]

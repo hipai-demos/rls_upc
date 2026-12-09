@@ -1,42 +1,59 @@
-// Description:
-//     Signed integer reference for l1_relu.v: y[i] = max(x[i], 0).
-//     This is the current integer case, not the original float host API.
-//     For n > 0, x and y each contain n elements; exact in-place use is valid.
-//     Other overlapping buffers are outside the contract. n <= 0 writes nothing.
-// Revision:
-//     r0p0: Add the case-local C reference. 2026/09/15
-// ToDo:
-//     None. C results alone do not establish UPU execution or timing.
+/* ============================================================================
+ * File: cw03_l1_relu.c
+ * Description:
+ *     Elementwise signed int32 ReLU: y[i] = (x[i] > 0) ? x[i] : 0.
+ *     n <= 0 writes nothing. Exact in-place (x == y) is valid.
+ * Revision:
+ *     r0p0: Add case-local integer C reference. 2026/09/15
+ *     r0p1: Standalone clean C with INT32_MIN/INT32_MAX & n=64 selftest. 2026/11/26
+ * ============================================================================ */
 
 #include <stdint.h>
 
-// ============ 1. Elementwise integer ReLU ============
 void relu(const int32_t *x, int32_t *y, int n)
 {
-    for (int i = 0; i < n; ++i) {
-        y[i] = x[i] > 0 ? x[i] : 0;
+    int i;
+    if (n <= 0) {
+        return;
+    }
+    for (i = 0; i < n; ++i) {
+        y[i] = (x[i] > 0) ? x[i] : 0;
     }
 }
 
-/* ---- freestanding selftest (rdcycle latency) ---- */
+#if !defined(CASE_NO_MAIN) && !defined(L1_REFERENCE_ONLY)
+#include <limits.h>
 #include <stdio.h>
-#include <stdint.h>
-#include <string.h>
-#include "perf_monitor.h"
 
 int main(void)
 {
-    int32_t x[4] = {-2, 0, 3, -1};
-    int32_t y[4];
-    uint64_t t0, t1;
+    int32_t x[64], y[64];
+    int i;
     int fail = 0;
 
-    t0 = perf_monitor_start();
-    relu(x, y, 4);
-    t1 = perf_monitor_end();
-    if (!(y[0] == 0 && y[1] == 0 && y[2] == 3 && y[3] == 0))
-        fail = 1;
-    printf("LAT l1_relu cycles=%u\n", (unsigned)(t1 - t0));
-    printf(fail ? "l1_relu: FAIL\n" : "l1_relu: PASS\n");
+    x[0] = INT32_MIN;
+    x[1] = -1;
+    x[2] = 0;
+    x[3] = 1;
+    x[4] = INT32_MAX;
+    for (i = 5; i < 64; ++i) {
+        x[i] = (i % 2 == 0) ? (i * 17) : (-i * 13);
+    }
+
+    relu(x, y, 64);
+    for (i = 0; i < 64; ++i) {
+        int32_t exp = (x[i] > 0) ? x[i] : 0;
+        if (y[i] != exp) {
+            fail = 1;
+        }
+    }
+    {
+        int32_t guard = -7;
+        relu(x, &guard, 0);
+        if (guard != -7) fail = 1;
+    }
+
+    printf("relu(int32, n=64): %s\n", fail ? "FAIL" : "PASS");
     return fail;
 }
+#endif

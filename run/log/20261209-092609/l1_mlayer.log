@@ -1,0 +1,63 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: l1_mlayer
+
+@ 2. compiling sw 
+cp ./app/l1_mlayer/l1_mlayer.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp uasm_ref l1_mlayer_shape.txt
+cp uasm_ref upt1_ref_out.hex
+cp uasm_ref upt1_l1_mlayer_shape.txt
+cp ./app/l1_mlayer/ref_out.hex ./run/out/ref_out.hex
+./app/l1_mlayer/l1_mlayer_check.py
+=== Heavy / UPT0 ===
+CHANNEL_RESULT: PASS
+=== PERFORMANCE (Heavy / UPT0) ===
+dtype          : uint32
+alu count      : 2 (2 Heavy + 0 Medm; 2 UPU cores)
+input num      : 2048
+e2e delay      : 2090 cycles
+e2e throughput : 1.020507812 cyc/input
+net throughput : 1 cyc/input
+per-alu ii     : 2 alu*cyc/input
+output interval: 16 cyc/output
+输入相邻间隔 1..1 cyc/input；输入首/末拍 32/2079
+有效CP条数 [58, 37]；首/末写对 57/2089；WS_SIMEND=2832
+=== Medm / UPT1 ===
+CHANNEL_RESULT: PASS
+=== PERFORMANCE (Medm / UPT1) ===
+dtype          : uint32
+alu count      : 4 (0 Heavy + 2 Medm; 2 UPU cores)
+input num      : 2048
+e2e delay      : 2720 cycles
+e2e throughput : 1.328125 cyc/input
+net throughput : 1.310210064 cyc/input
+per-alu ii     : 5.240840254 alu*cyc/input
+output interval: 21 cyc/output
+输入相邻间隔 1..6 cyc/input；输入首/末拍 29/2711
+有效CP条数 [49, 54]；首/末写对 52/2719；WS_SIMEND=2832
+=== SUMMARY ===
+bit_match     : 256
+bit_mismatch  : 0
+RESULT: PASS
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 14.0s  ; 5-check result: 0.4s  total: 14.5s
+check result: PASS
+

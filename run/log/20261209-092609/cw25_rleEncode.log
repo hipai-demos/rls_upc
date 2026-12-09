@@ -1,0 +1,55 @@
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw25_rleEncode
+
+@ 2. compiling sw 
+cp ./app/cw25_rleEncode/cw25_rleEncode.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+
+>> Simulation Start
+csp_processor: no csp_transaction.hex, skip
+>> Simulation End
+
+- hw/test/upc/tb_upc_top.v:462: Verilog $finish
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw25_rleEncode/ref_out.hex ./run/out/ref_out.hex
+./app/cw25_rleEncode/cw25_rleEncode_check.py
+FIXTURE 0
+IRAM upu0_dp words=19/1024
+IRAM uctl words=30/1024 direct_targets=[]
+IRAM dsw words=19/1024 direct_targets=[]
+IRAM upu0_cp words=71/1024 direct_targets=[57, 69]
+IRAM upu4_cp words=45/1024 direct_targets=[3, 5, 40, 44]
+IRAM upu5_cp words=100/1024 direct_targets=[3, 5, 64, 66, 69, 71, 72, 80, 82, 85, 87, 88, 96]
+IRAM upu6_cp words=1/1024 direct_targets=[]
+PERF T_Y=148 T_P=155 input_II=4 pair_II=4..20
+FRAME n=32 pairs=13 write_words=27
+ENDPOINTS start=24 first_mra=64 first_y_commit=95 last_y_commit=212 ret_commit=219 SIMEND=243
+=== PERFORMANCE (UPT0) ===
+dtype          : int32
+core           : Mixed/UPT0
+alu count      : 5 (1 Heavy + 2 Medm; 3 UPU cores)
+input num      : 32
+net throughput : 4 cyc/input
+per-alu ii     : 20 alu*cyc/input
+e2e delay      : 155 cyc
+e2e throughput : 4.844 cyc/input
+=== SUMMARY ===
+bit_match      : 27
+bit_mismatch   : 0
+RESULT         : PASS
+DETAIL         : (fixture=0, n=32, pairs=13, complete writes, extra_beats=0 missing_beats=0)
+
+run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 1.4s  ; 5-check result: 0.1s  total: 1.6s
+check result: PASS
+

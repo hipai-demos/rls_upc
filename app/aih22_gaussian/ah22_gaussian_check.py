@@ -10,6 +10,8 @@
 """
 from __future__ import annotations
 import prog_hex
+from release_bitmatch import checker_report_path
+from release_bitmatch import load_commits as beats
 
 import atexit
 import argparse
@@ -101,22 +103,6 @@ def reference(model: Path, work: Path, a: list[int], b: list[int],
     write_hex(work / "run/out/cmodel.hex", expected)
     write_hex(work / "run/out/standard.hex", standard)
     return expected, standard
-
-
-def beats(path: Path) -> list[tuple[int, int]]:
-    result = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        parts = line.split()
-        if not parts or parts[0].startswith("#"):
-            continue
-        if len(parts) != 4:
-            raise ValueError(f"无效输出行：{line}")
-        cycle, valid, data, ready = parts
-        if valid == "1":
-            if ready != "1":
-                raise ValueError("本用例验收需要连续就绪，出现反压")
-            result.append((int(cycle), int(data, 16)))
-    return result
 
 
 def host_reference_check(model: Path, n: int, seed: int, minimum: float) -> int:
@@ -250,8 +236,10 @@ def public_run(model: Path) -> tuple[Path, dict, list[int], list[int]]:
                     except OSError:
                         continue
         shutil.copy2(log, work / "simulation.log")
-        for name in (f"{CASE}.c", f"{CASE}_cmodel.c", f"{CASE}_check.py"):
-            shutil.copy2(Path(__file__).with_name(name), work / name)
+        for name in (f"{CASE}.v", f"{CASE}.c", f"{CASE}_cmodel.c", f"{CASE}_check.py"):
+            src = Path(__file__).with_name(name)
+            if src.is_file():
+                shutil.copy2(src, work / name)
     info = {"case": CASE, "entry": "public", "writeback_profile": WRITEBACK_PROFILE,
             "n": n, "algorithm_seed": seed, "min_uniform_hex": f"{minimum:08x}",
             "input_source": "本次模型加载的UDM bank0[0..2]，三个参数均为运行期输入",
@@ -366,7 +354,7 @@ def save_report(work: Path, info: dict, result: dict, expected: list[int], stand
                                 f"{abs(f32(m)-f32(s)):.12g}" if m is not None and s is not None else "NA"]))
     report = "\n".join(lines) + "\n"
     (work / "bitmatch.txt").write_text(report, encoding="utf-8")
-    Path(__file__).with_name("bitmatch.txt").write_text(report, encoding="utf-8")
+    checker_report_path(Path(__file__).with_name("bitmatch.txt")).write_text(report, encoding="utf-8")
     (work / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
 
@@ -399,8 +387,10 @@ def main() -> int:
         standard = read_hex(work / "run/out/standard.hex")
         print("重放已有运行，不代表重新验证当前交付源码。")
     else:
-        if False:
-            raise ValueError("完整Gaussian汇编不存在")
+        image = Path(__file__).with_name("aih22_gaussian.hex")
+        if not image.is_file():
+            raise ValueError("发布镜像 aih22_gaussian.hex 不存在")
+        print(f"release image: {image}")
         work, info, expected, standard = public_run(model)
     result, address, actual = compare_run(work, info, expected, standard, args.reference)
     report = io.StringIO()

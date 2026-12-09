@@ -1,73 +1,414 @@
 #!/usr/bin/env python3
-"""A-grade checker for cw30_fir_lowpass: stub=>FAIL; else exact C vs dsw_di1 (no trim)."""
-from __future__ import annotations
-
-_ASM_TEXT = "\n// ============================================================================\n//\n// File: cw30_fir_lowpass\n//\n// Description:\n//     Integer FIR, partial image: taps=1, b0=3, acc starts at 0.\n//     Full C is taps=4 with sat32 across k; that coeff ring is not here.\n//     PROC_1 booth: start-to-next-start is 5 (done still busy). II=1 reuses\n//     sticky r14 (regression 4/16). This image keeps mra+pop+add every beat\n//     so r2_vld stays hot, but steps r11 only once per 5 issues (r9=0 repeats\n//     x[i]; r10 holds stride; last beat restores r9 and is the only tx1=1).\n//     FILL_GRP=3 absorbs the 5-sample pipe skew so the first commit is y[0].\n//\n//     C (app/case_world/30_fir_lowpass/cw30_fir_lowpass.c), taps=1, b={3}:\n//         y[i] = sat32(mullo(3, x[i]))\n//     This stimulus stays inside int32, so wrap matches sat32.\n//\n//     This version:\n//         UPU0 hevy: grp4 MUL + grp0 ADD, issue II=1, sample II=5.\n//         UPU1 hevy: write address, aligned to UPU0 mwd.\n//         UPU4/5 + DSW + UCTL: keep the BatchNorm boot; checker scores dsw_di1.\n//\n// Revision:\n//     r0p0: fused affine on hevy, l1_simple boot. 2026/09/19\n//           16/16 bit-exact after 13 fill beats (checker aligns at y[0]).\n//\n// ============================================================================\n\n// ============================================================================\n// 1. setup env\n// ============================================================================\n\nlocalparam __in_len         = 16'h10;\nlocalparam __bn_mean        = 32'sd10;\nlocalparam __bn_var         = 32'sd4;\nlocalparam __bn_gamma       = 32'sd6;\nlocalparam __bn_beta        = 32'sd5;\nlocalparam __bn_eps         = 32'sd0;\nlocalparam __bn_std         = 32'sd2;          // isqrt(4+0)\nlocalparam __bn_scale       = 32'sd3;          // 6/2\nlocalparam __bn_bias        = 32'sd0;          // taps=1, accumulator starts at 0\nlocalparam __scalar         = 32'h1234_0000;   // medm leftover add (not scored)\n\nlocalparam __addr_stride    = 32'h0000_0001;\nlocalparam __r0_addr_start  = UDM_MB0_MRA_BASE - __addr_stride;\nlocalparam __w0_addr_start  = UDM_MB1_MWA_BASE - __addr_stride;\nlocalparam __r1_addr_start  = UDM_MB2_MRA_BASE - __addr_stride;\nlocalparam __w1_addr_start  = UDM_MB3_MWA_BASE - __addr_stride;\n\n// PROC_1 mul start-to-start = 5. Fill groups prime the pipe before scored commits.\nlocalparam FIR_II         = 5;\nlocalparam FIR_FILL_GRP   = 3;\nlocalparam UPU0_PIPE_FILL = FIR_FILL_GRP * FIR_II;\nlocalparam UPU0_FILL      = 0;\nlocalparam UPU0_EMPT      = 0;\nlocalparam UPU0_CEND      = __in_len;\n\nlocalparam UPU1_FILL = 0;\nlocalparam UPU1_EMPT = 9;\nlocalparam UPU1_CEND = __in_len - UPU1_FILL + UPU1_EMPT;\n\nlocalparam UPU4_PIPE_FILL = 3;\nlocalparam UPU4_FILL      = 0;\nlocalparam UPU4_EMPT      = UPU4_PIPE_FILL;\nlocalparam UPU4_CEND      = __in_len - UPU4_FILL + UPU4_EMPT;\n\nlocalparam UPU5_FILL = 0;\nlocalparam UPU5_EMPT = UPU4_PIPE_FILL;\nlocalparam UPU5_CEND = __in_len - UPU5_FILL + UPU5_EMPT;\n\nlocalparam DSW_FILL = 0;\nlocalparam DSW_EMPT = 0;\nlocalparam DSW_CEND = __in_len - DSW_FILL + DSW_EMPT;\n\nlocalparam UCTL_BOOT_SKEW = 4;\nlocalparam UCTL_FILL      = 0;\nlocalparam UCTL_EMPT      = UPU0_PIPE_FILL + UCTL_BOOT_SKEW;\nlocalparam UCTL_CEND      = 16'd200;\nlocalparam UCTL_SIM_END   = 16'd80;\n\nlocalparam CP_IRAM_DEPTH = (1 << ICMAD_WIDTH);\nlocalparam DP_IRAM_DEPTH = (1 << IDMAD_WIDTH);\nlocalparam DP_DRAM_DEPTH = (1 << DTMAD_WIDTH);\n\ninteger inst_num_upu0cp;\ninteger fir_k;\ninteger inst_num_upu0dp;\ninteger inst_num_upu1cp;\ninteger inst_num_upu1dp;\ninteger inst_num_upu4;\ninteger inst_num_upu5;\ninteger inst_num_dsw;\ninteger inst_num_uctl;\n\n`define INIT_DATA_LINEAR 1\n\ninteger __test_in0[0:__in_len];\ninteger __test_in1[0:__in_len];\ninteger __ref_out0[0:__in_len];\ninteger __ref_out1[0:__in_len];\n\n// ============================================================================\n// 2. prog\n// ============================================================================\n\n// --------------------------------------------------------\n// 2.1 upu0_cp\n//     \u529f\u80fd\uff1a\u540c\u6b65 uctl\uff1b\u6253 DP init\uff1bcnt0 \u5faa\u73af\u53d1\u5c04 BN body\n//     \u8def\u5f84\uff1atx0=mra, tx1=mwd\n// --------------------------------------------------------\n\ntask upu0_cp_prog;\n\tbegin\n\t\tcpi_reg(`RADR_STAT1_MASK2,          16'h0100,  10'h000);\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_IDLT, `M00_PLS0, 10'h0, 14'h0);\n\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001); // dp1 r11\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h002); // dp2 r9\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h003); // dp3 r13 scale\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h004); // dp4 r0 bias\n\n\t\t// dp5 loads r10=stride. Then groups of A,S,H,R (II=4).\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h5);\n\n\t\tfor (fir_k = 0; fir_k < FIR_FILL_GRP; fir_k = fir_k + 1) begin\n\t\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h6);\n\t\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h7);\n\t\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h7);\n\t\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h7);\n\t\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h8);\n\t\tend\n\t\tfor (fir_k = 0; fir_k < __in_len; fir_k = fir_k + 1) begin\n\t\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h6);\n\t\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h7);\n\t\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h7);\n\t\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'h7);\n\t\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS1, `M00_PLS1, 10'h0, 14'ha);\n\t\tend\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_PLS0, `M00_PLS0, 10'h0, 14'h0);\n\t\tinst_num_upu0cp = 2 + 4 + 1 + (FIR_FILL_GRP * FIR_II) + (__in_len * FIR_II) + 1;\n\tend\nendtask\n\n// --------------------------------------------------------\n// 2.2 upu0_dp\n//     y = x*scale + bias\n//     rx0\u2192r30\u2192r12\uff1bMUL r14\uff1br29\u2190r14\uff1br1\u2190r29\uff1br0=bias\uff1bADD r2\u2192tx1\n// --------------------------------------------------------\n\ntask upu0_dp_prog;\n\tbegin\n\t\tdpi_opr(\n\t\t\t\t0,0,\n\t\t\t\t0,0,0,0,\n\t\t\t\t0,0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t0,0,0\n\t\t);\n\n\t\tdpi_reg(32'h0000_0800, __r0_addr_start);     // dp1 r11 mra\n\t\tdpi_reg(32'h0000_0200, __addr_stride);       // dp2 r9 stride\n\t\tdpi_reg(32'h0000_2000, __bn_scale);          // dp3 r13 scale\n\t\tdpi_reg(32'h0000_0001, __bn_bias);           // dp4 r0 bias\n\t\tdpi_reg(32'h0000_0400, __addr_stride);       // dp5 r10 stride copy\n\n\t\t// Continuous mra/pop/add so r2_vld stays hot (same fields as the II=1 pipe).\n\t\t// g3 steps only when r9 still holds stride. After that beat r9<=0, so the\n\t\t// next four mras repeat x[i]. Last beat restores r9 from r10.\n\t\tdpi_opr( // dp6 step, tx off\n\t\t\t\t3,4,\n\t\t\t\t0,0,0,0,\n\t\t\t\t2,1,7,1,\n\t\t\t\t0,4,5,\n\t\t\t\t3,0,5,\n\t\t\t\t0,5,5,\n\t\t\t\t0,5,5,\n\t\t\t\t0,5,3\n\t\t);\n\t\tdpi_opr( // dp7 repeat x, tx off\n\t\t\t\t3,4,\n\t\t\t\t0,0,0,0,\n\t\t\t\t2,1,7,1,\n\t\t\t\t0,4,5,\n\t\t\t\t3,0,5,\n\t\t\t\t0,5,5,\n\t\t\t\t0,5,5,\n\t\t\t\t0,5,3\n\t\t);\n\t\tdpi_opr( // dp8 repeat x, restore stride, tx off\n\t\t\t\t3,4,\n\t\t\t\t0,0,0,0,\n\t\t\t\t2,1,7,1,\n\t\t\t\t0,4,5,\n\t\t\t\t3,1,5,\n\t\t\t\t0,5,5,\n\t\t\t\t0,5,5,\n\t\t\t\t0,5,3\n\t\t);\n\t\tdpi_opr( // dp9 idle\n\t\t\t\t0,0,\n\t\t\t\t0,0,0,0,\n\t\t\t\t3,3,3,3,\n\t\t\t\t0,5,5,\n\t\t\t\t3,5,5,\n\t\t\t\t0,5,5,\n\t\t\t\t0,5,5,\n\t\t\t\t0,5,5\n\t\t);\n\t\tdpi_opr( // dp10 repeat x, restore stride, commit\n\t\t\t\t1,4,\n\t\t\t\t0,0,0,0,\n\t\t\t\t2,1,7,1,\n\t\t\t\t0,4,5,\n\t\t\t\t3,1,5,\n\t\t\t\t0,5,5,\n\t\t\t\t0,5,5,\n\t\t\t\t0,5,3\n\t\t);\n\t\tinst_num_upu0dp = 11;\n\tend\nendtask\n\n// --------------------------------------------------------\n// 2.3 upu1_cp : write address, extra wait vs l1_simple for MUL/ADD fill\n// --------------------------------------------------------\n\ntask upu1_cp_prog;\n\tbegin\n\t\tcpi_reg(`RADR_STAT1_MASK2,          16'h0100,  10'h000);\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_IDLT, `M00_PLS0, 10'h0, 14'h0);\n\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\n\t\tcpi_reg(`RADR_STAT1_MASK1,           16'h0007, 10'h001);\n\t\tcpi_reg(`RADR_CNT0_ENDXX,     UPU1_CEND[15:0], 10'h002);\n\t\tcpi_reg(`RADR_CNT0_MISCX,  CntMisc_cfg0[15:0], 10'h003);\n\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_ADDR, `M00_PLS0, 10'h000, 14'h3);\n\t\tcpi_pcs(`PCS_NOX, `M10_BA, `M01_ADDR, `M00_PLS1, 10'h000, 14'h0);\n\n\t\tinst_num_upu1cp = 20;\n\tend\nendtask\n\ntask upu1_dp_prog;\n\tbegin\n\t\tdpi_opr(\n\t\t\t\t0,0,\n\t\t\t\t0,0,0,0,\n\t\t\t\t0,0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t0,0,0\n\t\t);\n\n\t\tdpi_reg(32'h0000_0800, __w0_addr_start);\n\t\tdpi_reg(32'h0000_0200, __addr_stride);\n\n\t\tdpi_opr(\n\t\t\t\t1,4,\n\t\t\t\t0,0,0,0,\n\t\t\t\t0,0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t3,5,0,\n\t\t\t\t0,0,0,\n\t\t\t\t0,0,0,\n\t\t\t\t0,5,5\n\t\t);\n\t\tinst_num_upu1dp = 4;\n\tend\nendtask\n\n// --------------------------------------------------------\n// 2.5/2.6 upu4/5 : l1_simple add skeleton (not BN, not scored)\n// --------------------------------------------------------\n\nparameter OSEL_LAOD_2PARAM = {`SFR_OSEL_DFT2GPR, `SFR_OSEL_DFT2GPR, `SFR_OSEL_MEM12GPR,  `SFR_OSEL_MEM02GPR};\nparameter OSEL_LOAD_DI2GPR = {`SFR_OSEL_ALU12DO, `SFR_OSEL_ALU02DO, `SFR_OSEL_MEM22GPR, `SFR_OSEL_DI02GPR};\n\ntask upu4_prog;\n\tbegin\n\t\tupu_medm_reg(`WS_INST, `WD_STMSK, `SFR_STMSK_EXT0_CNT0);\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_IDXX, 9'h0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t\t\t \t `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N);\n\n\t\tupu_medm_reg(`WS_INST, `WD_MEM0, __r1_addr_start);\n\t\tupu_medm_reg(`WS_INST, `WD_MEM1, __addr_stride);\n\t\tupu_medm_reg(`WS_INST, `WD_OSEL,  OSEL_LAOD_2PARAM);\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_NOTA, 9'h0,\n\t\t             `ALU2NOP, `ALU2NOP,\n\t\t\t\t \t `WSEL_1, `WSEL_N, `WSEL_N, `WSEL_0, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N);\n\t\tupu_medm_reg(`WS_INST, `WD_MEM2, __scalar);\n\t\tupu_medm_reg(`WS_INST, `WD_OSEL,  OSEL_LOAD_DI2GPR);\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_NOTA, 9'h0,\n\t\t             `ALU2NOP, `ALU2NOP,\n\t\t\t\t \t `WSEL_5, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N);\n\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNTMS, {16'h00, CntMisc_1IRCNR});\n\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_ADDR, 9'h0,\n\t\t             `ALU_DEFALT,               `ALU_UADD,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_0,\n\t\t\t\t \t `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_1, `RSEL_0);\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_ADDR, 9'h0,\n\t\t             `ALU_DEFALT,               `ALU_UADD,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_0,\n\t\t\t\t \t `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_1, `RSEL_0);\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_ADDR, 9'h0,\n\t\t             `ALU_DEFALT,               `ALU_UADD,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_0,\n\t\t\t\t \t `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_1, `RSEL_0);\n\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_ADDR, 9'h0,\n\t\t             `ALU_UADD,                 `ALU_UADD,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_6, `WSEL_7, `WSEL_0,\n\t\t\t\t \t `RSEL_7, `RSEL_6, `RSEL_5, `RSEL_7, `RSEL_1, `RSEL_0);\n\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_ADDR, 9'd0,\n\t\t             `ALU_DEFALT,               `ALU_DEFALT,\n\t\t\t\t \t `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N);\n\n\t\tinst_num_upu4 = 16;\n\tend\nendtask\n\nparameter OSEL_BOOT_MWA = 32'h0000_ce65;\n\ntask upu5_prog;\n\tbegin\n\t\tupu_medm_reg(`WS_INST, `WD_STMSK, `SFR_STMSK_EXT0_CNT0);\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_IDXX, 9'h0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t\t\t \t `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N);\n\n\t\tupu_medm_reg(`WS_INST, `WD_MEM0, __w1_addr_start);\n\t\tupu_medm_reg(`WS_INST, `WD_MEM1, __addr_stride);\n\t\tupu_medm_reg(`WS_INST, `WD_OSEL,  OSEL_BOOT_MWA);\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_NOTA, 9'h0,\n\t\t             `ALU2NOP, `ALU2NOP,\n\t\t\t\t \t `WSEL_1, `WSEL_N, `WSEL_N, `WSEL_0, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_1, `RSEL_0);\n\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU4_CEND[15:0], 16'h00});\n\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UPU5_CEND[15:0], 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNTMS, {16'h00, CntMisc_1IRCNR});\n\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_ADDR, 9'h0,\n\t\t             `ALU_DEFALT,               `ALU_UADD,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_0,\n\t\t\t\t \t `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_7, `RSEL_1, `RSEL_0);\n\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS1, `BRH1_ADDR, 9'd0,\n\t\t             `ALU_DEFALT,               `ALU_DEFALT,\n\t\t\t\t \t `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N, `WSEL_N,\n\t\t\t\t \t `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N, `RSEL_N);\n\n\t\tinst_num_upu5 = 20;\n\tend\nendtask\n\ntask dsw_prog;\n\tbegin\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO0, 32'h0000_0015);\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO1, 32'h0017_0000);\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO4, 32'h1000_0000);\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO5, 32'h0000_020c);\n\t\tdsw_medm_reg(`WS_INST, `WD_SDO6, 32'h0000_A2C9);\n\n\t\tdsw_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS0, `BRH1_PLS0, 9'h0,\n\t\t             `ALU_UADD, `ALU_BREV,\n\t\t\t\t \t `WSEL_0, `WSEL_0, `WSEL_0,\n\t\t\t\t \t `WSEL_0, `WSEL_0, `WSEL_0,\n\t\t\t\t \t `RSEL_0, `RSEL_0, `RSEL_0,\n\t\t\t\t \t `RSEL_0, `RSEL_0, `RSEL_0\n\t\t\t\t\t);\n\t\tinst_num_dsw = 6;\n\tend\nendtask\n\ntask uctl_prog;\n\tbegin\n\t\tupu_medm_reg(`WS_INST, `WD_SDO9, 32'h00000800);\n\t\tupu_medm_reg(`WS_INST, `WD_SDO6, 32'h00000802);\n\t\tupu_medm_reg(`WS_INST, `WD_SDO7, 32'h0020_0800);\n\t\tupu_medm_reg(`WS_INST, `WD_SDO5, 32'h00100505);\n\t\tupu_medm_reg(`WS_INST, `WD_SDO5, 32'h0000_0000);\n\n\t\tupu_medm_reg(`WS_INST, `WD_STMSK, 32'h0000_0001);\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UCTL_CEND, 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNTMS, {16'h00, UctlCntMisc_cfg});\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_PLS1, 9'h0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t\t\t \t `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0);\n\n\t\tupu_medm_reg(`WS_INST, `WD_CNT0C, {UCTL_SIM_END, 16'h00});\n\t\tupu_medm_reg(`WS_INST, `WD_CNTMS, {16'h00, UctlCntMisc_cfg});\n\t\tupu_medm_opr(`CALL_N, `STAT_Y, `BRH0_PLS0, `BRH1_PLS1, 9'h0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t\t\t \t `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0);\n\t\tupu_medm_reg(`WS_SIMEND, `WD_ALUC, 32'h0);\n\n\t\tupu_medm_opr(`CALL_N, `STAT_N, `BRH0_PLS0, `BRH1_ADDR, 9'd0,\n\t\t             `ALU_DEFALT, `ALU_DEFALT,\n\t\t\t\t \t `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7, `WSEL_7,\n\t\t\t\t \t `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0, `RSEL_0);\n\n\t\tinst_num_uctl = 14;\n\tend\nendtask\n\ninteger __test_in_mb2[0:16'h10];\n\ninitial begin\n\t$display(\"\\n>>> UASM_run start: compile case - cw30_cw30_fir_lowpass\\n\");\n\t$display(\"fir_lowpass taps=1: n=%0d b0=%0d acc0=%0d\", __in_len, __bn_scale, __bn_bias);\n\t$display(\"  UPU0/1 CEND=%0d PIPE_FILL=%0d\", UPU0_CEND, UPU0_PIPE_FILL);\n\t$display(\"  UCTL   CEND=%0d BOOT_SKEW=%0d\", UCTL_CEND, UCTL_BOOT_SKEW);\n\n\tcp_iram_hex = $fopen(UPU0_CIRAM_INITF, \"w\");\n\tdp_iram_hex = $fopen(UPU0_DIRAM_INITF, \"w\");\n\tupu0_cp_prog();\n\tfor (i = 0; i < (CP_IRAM_DEPTH - inst_num_upu0cp); i = i + 1)\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_ADDR, `M00_PLS0, 10'h0, 14'h7);\n\tupu0_dp_prog();\n\tfor (i = 0; i < (DP_IRAM_DEPTH - inst_num_upu0dp); i = i + 1)\n\t\t$fdisplay(dp_iram_hex, \"%h\", 76'h0);\n\t$fclose(cp_iram_hex);\n\t$fclose(dp_iram_hex);\n\tdp_dram_hex = $fopen(UPU0_DDRAM_INITF, \"w\");\n\tfor (i = 0; i < DP_DRAM_DEPTH; i = i + 1)\n\t\t$fdisplay(dp_dram_hex, \"%08h\", 32'h0);\n\t$fclose(dp_dram_hex);\n\t$display(\"compiled upu0 prog.\");\n\n\tcp_iram_hex = $fopen(UPU1_CIRAM_INITF, \"w\");\n\tdp_iram_hex = $fopen(UPU1_DIRAM_INITF, \"w\");\n\tupu1_cp_prog();\n\tfor (i = 0; i < (CP_IRAM_DEPTH - inst_num_upu1cp); i = i + 1)\n\t\tcpi_pcs(`PCS_NOX, `M10_BT, `M01_ADDR, `M00_PLS0, 10'h0, 14'h6);\n\tupu1_dp_prog();\n\tfor (i = 0; i < (DP_IRAM_DEPTH - inst_num_upu1dp); i = i + 1)\n\t\t$fdisplay(dp_iram_hex, \"%h\", 76'h0);\n\t$fclose(cp_iram_hex);\n\t$fclose(dp_iram_hex);\n\tdp_dram_hex = $fopen(UPU1_DDRAM_INITF, \"w\");\n\tfor (i = 0; i < DP_DRAM_DEPTH; i = i + 1)\n\t\t$fdisplay(dp_dram_hex, \"%08h\", 32'h0);\n\t$fclose(dp_dram_hex);\n\t$display(\"compiled upu1 prog.\");\n\n\tupu_medm_hex = $fopen(UPU4_CIRAM_INITF, \"w\");\n\tupu4_prog();\n\tfor (i = 0; i < (CP_IRAM_DEPTH - inst_num_upu4); i = i + 1)\n\t\t$fdisplay(upu_medm_hex, \"%016h\", 64'h0);\n\t$fclose(upu_medm_hex);\n\t$display(\"compiled upu4 prog.\");\n\n\tupu_medm_hex = $fopen(UPU5_CIRAM_INITF, \"w\");\n\tupu5_prog();\n\tfor (i = 0; i < (CP_IRAM_DEPTH - inst_num_upu5); i = i + 1)\n\t\t$fdisplay(upu_medm_hex, \"%016h\", 64'h0);\n\t$fclose(upu_medm_hex);\n\t$display(\"compiled upu5 prog.\");\n\n\tdsw_medm_hex = $fopen(DSW_IRAM_INITF, \"w\");\n\tdsw_prog();\n\tfor (i = 0; i < ((1 << 10) - inst_num_dsw); i = i + 1)\n\t\t$fdisplay(dsw_medm_hex, \"%016h\", 64'h0);\n\t$fclose(dsw_medm_hex);\n\t$display(\"compiled dsw prog.\");\n\n\tupu_medm_hex = $fopen(UCTL_IRAM_INITF, \"w\");\n\tuctl_prog();\n\tfor (i = 0; i < ((1 << UCTL_IADR_WIDTH) - inst_num_uctl); i = i + 1)\n\t\t$fdisplay(upu_medm_hex, \"%h\", 64'h0);\n\t$fclose(upu_medm_hex);\n\t$display(\"compiled uctl prog.\");\n\n\tinit_mb();\n\twrite_ref_out();\n\t$display(\"compiled mb init data.\");\n\n\t#10;\n\t$display(\"\\n>>> UASM_run end: cw30_fir_lowpass\\n\");\nend\n\ninteger udm_mbN_init_file, udm_file;\ninteger udm_idx;\ninteger w;\ninteger ref_out_file0;\ninteger ref_out_file1;\ninteger dp_dram_hex;\n\ntask init_mb;\n begin\n\t#1;\n\tfor (udm_file = 0; udm_file <= 11; udm_file = udm_file + 1) begin\n\t\tcase (udm_file)\n\t\t\t0:  udm_mbN_init_file = $fopen(UDM_MB0_INITF,  \"w\");\n\t\t\t1:  udm_mbN_init_file = $fopen(UDM_MB1_INITF,  \"w\");\n\t\t\t2:  udm_mbN_init_file = $fopen(UDM_MB2_INITF,  \"w\");\n\t\t\t3:  udm_mbN_init_file = $fopen(UDM_MB3_INITF,  \"w\");\n\t\t\t4:  udm_mbN_init_file = $fopen(UDM_MB4_INITF,  \"w\");\n\t\t\t5:  udm_mbN_init_file = $fopen(UDM_MB5_INITF,  \"w\");\n\t\t\t6:  udm_mbN_init_file = $fopen(UDM_MB6_INITF,  \"w\");\n\t\t\t7:  udm_mbN_init_file = $fopen(UDM_MB7_INITF,  \"w\");\n\t\t\t8:  udm_mbN_init_file = $fopen(UDM_MB8_INITF,  \"w\");\n\t\t\t9:  udm_mbN_init_file = $fopen(UDM_MB9_INITF,  \"w\");\n\t\t\t10: udm_mbN_init_file = $fopen(UDM_MB10_INITF, \"w\");\n\t\t\t11: udm_mbN_init_file = $fopen(UDM_MB11_INITF, \"w\");\n\t\t\tdefault: udm_mbN_init_file = 0;\n\t\tendcase\n\n\t\tfor (udm_idx = 0; udm_idx <= 2**10 - 1; udm_idx = udm_idx + 1) begin\n\t\t\tw = 32'h00000000;\n\t\t\tif(`INIT_DATA_LINEAR)\n\t\t\t\tw = (udm_file<<28) + 32'h01230000 + udm_idx;\n\t\t\telse\n\t\t\t\tw = $random;\n\n\t\t\tif(udm_file==0)\n\t\t\t\t__test_in0[udm_idx] = w;\n\t\t\tif(udm_file==2)\n\t\t\t\t__test_in1[udm_idx] = w;\n\n\t\t\t$fdisplay(udm_mbN_init_file, \"%08h\", w);\n\t\tend\n\t\t$fclose(udm_mbN_init_file);\n\tend\nend\nendtask\n\ntask write_ref_out;\n\tinteger ri;\n\tbegin\n\t\tref_out_file0 = $fopen(\"./run/out/ref_out0.hex\", \"w\");\n\t\tfor (ri = 0; ri < __in_len; ri = ri + 1) begin\n\t\t\t// taps=1: y[i] = b0 * x[i] + 0. Same bits as cw_mullo + cw_sat32 on this stimulus.\n\t\t\t__ref_out0[ri] = __test_in0[ri] * __bn_scale + __bn_bias;\n\t\t\t$fdisplay(ref_out_file0, \"%08h\", __ref_out0[ri]);\n\t\tend\n\t\t$fclose(ref_out_file0);\n\n\t\tref_out_file1 = $fopen(\"./run/out/ref_out1.hex\", \"w\");\n\t\tfor (ri = 0; ri < __in_len; ri = ri + 1) begin\n\t\t\t__ref_out1[ri] = __test_in1[ri] + __scalar;\n\t\t\t$fdisplay(ref_out_file1, \"%08h\", __ref_out1[ri]);\n\t\tend\n\t\t$fclose(ref_out_file1);\n\tend\nendtask\n\n// ============================================================================\n// EoF\n// ============================================================================\n"
-
+"""Check II=1 FIR wraparound, high-tap stream, business reads and paired writes."""
 import argparse
-import sys
+import ctypes
+import os
 from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+PARK = 0x8A00FFFFFFFFFFFF
+PARK_HEAVY = 0x81C00000
+PARK_HEAVY_ACTIVE = 0x81800000
+SIMEND = 0x1EF00000000
+GUARD = 0x5AA55AA5
+MASK = 0xFFFFFFFF
+ACTIVE_HEAVY = (0,)
+ACTIVE_MEDM = (5, 6)
 
 CASE = "cw30_fir_lowpass"
-V_REL = "app/case_world/30_fir_lowpass/cw30_fir_lowpass.v"
-# C contract n=16 taps=1 b={3} x=0x01230000+i (wrap==sat); taps=4 hang saved in bak.
-EXPECT = [57212928, 57212931, 57212934, 57212937, 57212940, 57212943, 57212946, 57212949, 57212952, 57212955, 57212958, 57212961, 57212964, 57212967, 57212970, 57212973]
+PITCH = 96
+DESC = 8
+FINAL_SLOT_TICKS = 164
+START_PULSE = 0x1500001401
+BASE0, BASE1, BASE2 = 0x400, 0x800, 0x1000
+# DO -> DI static routes: H0.TX0(0)->MRA(26), H0.TX1(1)->MWA(27), MRD(20)->H0/M5/M6.RX0(0,10,12),
+#                         M5.TX1(11)->M6.RX1(13), M6.TX1(13)->MWD(28)
+ROUTES = {0: 20, 10: 20, 12: 20, 13: 11, 26: 0, 27: 1, 28: 13}
+FRAMES = (
+    (16, 4, (1, 2, -3, 4)),
+    (64, 4, (2147483647, -17, 1073741825, -29)),
+    (9, 1, (-3, 121, -31, 5)),
+    (6, 0, (5, 7, 11, 13)),
+    (1, 4, (3, -2, 5, 9)),
+    (0, 4, (1, 2, 3, 4)),
+    (7, 2, (-7, 11, 97, -51)),
+    (7, 3, (5, 7, -11, 211)),
+    (5, -2, (7, 11, 19, 23)),
+    (-2, 4, (5, -2, 3, 11)),
+)
+DEFAULT = (2, -3, 4, 1, -5, 6, 0, -2, 7, 3, -1, 8, -4, 5, 2, -6)
+EXTREME = (-(1 << 31), (1 << 31) - 1, -1, 0, 1)
 
 
-def repo_root() -> Path:
-    here = Path(__file__).resolve()
-    for p in [here.parent, *here.parents]:
-        if (p / "run" / "out").is_dir() and (p / "run" / "scripts").is_dir():
-            return p
-    return Path.cwd()
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description=f"A-grade check {CASE}")
-    ap.add_argument("root", nargs="?", default=None)
-    ap.add_argument("--log0", default="run/out/dsw_di1.log")
-    ap.add_argument("--no-perf", action="store_true")
-    args = ap.parse_args()
-    base = Path(args.root).resolve() if args.root else repo_root()
-    sys.path.insert(0, str(base / "run" / "scripts"))
-    from checker_lib import compare_exact, fail_no_expect, fail_stub, is_stub_asm_text
+def exact(label, actual, expected):
+    if actual == expected:
+        return
+    for index, (got, want) in enumerate(zip(actual, expected)):
+        if got != want:
+            raise ValueError(f"{label} at {index}: {got!r} != {want!r} (length {len(actual)}/{len(expected)})")
+    raise ValueError(f"{label}: length {len(actual)}/{len(expected)}")
 
-    vpath = base / V_REL
-    print("=================================== ")
-    print(f"{CASE} A-grade bitmatch check")
-    print(f"root: {base}")
-    print(f"v: {vpath}")
-    if is_stub_asm_text(_ASM_TEXT):
-        return fail_stub(CASE, vpath)
-    if EXPECT is None:
-        return fail_no_expect(CASE)
-    print(f"C expect={EXPECT}")
-    print()
-    di1 = base / "run/out/dsw_di1.log"
-    do28 = base / "run/out/dsw_do28.log"
-    log0 = base / args.log0
-    if args.log0 == "run/out/dsw_di1.log":
-        log0 = di1 if di1.is_file() else do28
-    r = compare_exact(f"C vs {log0.name} ({CASE})", EXPECT, log0)
+
+def words(path):
+    return [int(word, 16) for word in path.read_text(encoding="ascii").split()]
+
+
+def handshakes(path, through):
+    events = []
+    header = None
+    last = -1
+    with path.open(encoding="ascii") as stream:
+        for line in stream:
+            if not line.strip():
+                continue
+            if line.startswith("#"):
+                columns = line.lstrip("# ").lower().split()
+                if columns in (["cyc", "vld", "data", "rdy"], ["cyc", "data", "vld", "rdy"]):
+                    header = columns
+                continue
+            fields = line.split()
+            require(header and len(fields) == 4, f"{path.name}: malformed row")
+            row = dict(zip(header, fields))
+            cycle = int(row["cyc"])
+            require(cycle == last + 1 and row["vld"] in ("0", "1") and row["rdy"] in ("0", "1"),
+                    f"{path.name}: invalid or missing row at C{cycle}")
+            last = cycle
+            if row["vld"] == "1":
+                require(row["rdy"] == "1", f"{path.name}: blocked at C{cycle}")
+                events.append((cycle, int(row["data"], 16)))
+    require(last >= through, f"{path.name}: trace ends before SIMEND")
+    return events
+
+
+def native_trace(path, image, used):
+    trace = []
+    with path.open(encoding="ascii") as stream:
+        for line in stream:
+            if not line.strip() or line.startswith("#"):
+                continue
+            cycle, address, word = line.split()
+            pc, instruction = int(address), int(word, 16)
+            require(int(cycle) == len(trace) and 0 <= pc < used and instruction == image[pc],
+                    f"{path.name}: incomplete trace or image mismatch at C{cycle}")
+            trace.append((pc, instruction))
+    require(trace, f"{path.name}: empty trace")
+    return trace
+
+
+def heavy_trace(path, cp_image, cp_used, dp_image, dp_used):
+    trace = []
+    with path.open(encoding="ascii") as stream:
+        for line in stream:
+            if not line.strip() or line.startswith("#"):
+                continue
+            parts = line.split()
+            require(len(parts) == 5, f"{path.name}: malformed heavy row")
+            cyc, cp_pc, cp_w, dp_pc, dp_w = (
+                int(parts[0]), int(parts[1]), int(parts[2], 16), int(parts[3]), int(parts[4], 16)
+            )
+            require(cyc == len(trace) and 0 <= cp_pc < cp_used and cp_w == cp_image[cp_pc]
+                    and 0 <= dp_pc < dp_used and dp_w == dp_image[dp_pc],
+                    f"{path.name}: trace/image mismatch at C{cyc}")
+            trace.append((cp_pc, cp_w, dp_pc, dp_w))
+    require(trace, f"{path.name}: empty heavy trace")
+    return trace
+
+
+def inspect_medm_image(image):
+    require(len(image) == 1024, "wrong number of words in medm image")
+    used = max((index + 1 for index, word in enumerate(image) if word), default=0)
+    require(0 < used <= 1024, "invalid active medm image size")
+    targets = set()
+    for pc, word in enumerate(image[:used]):
+        if not (word >> 63):
+            continue
+        cond, on_false, on_true = (word >> 61) & 1, (word >> 59) & 3, (word >> 57) & 3
+        value = (word >> 48) & 511
+        if on_false == 2:
+            targets.add(pc + value if cond else value)
+        if cond and on_true == 2:
+            targets.add(value)
+    require(all(0 <= target < used for target in targets), "medm jump outside effective image")
+    return used, sorted(targets)
+
+
+def inspect_heavy_images(cp_image, dp_image):
+    require(len(cp_image) == 1024 and len(dp_image) == 1024, "wrong heavy image size")
+    cp_used = max((i + 1 for i, w in enumerate(cp_image) if w), default=0)
+    dp_used = max((i + 1 for i, w in enumerate(dp_image) if w), default=0)
+    require(0 < cp_used <= 1024 and 0 < dp_used <= 1024, "invalid active heavy image size")
+    for pc, word in enumerate(cp_image[:cp_used]):
+        dppc = word & 0x3FF
+        require(dppc < dp_used, f"H0 CP[{pc}] references DP[{dppc}] >= {dp_used}")
+        if word >> 31:
+            val = (word >> 12) & 0x3FF
+            m01 = (word >> 25) & 7
+            m00 = (word >> 22) & 7
+            if m00 == 0:
+                require(val < cp_used, f"H0 CP[{pc}] M00_ADDR {val} >= {cp_used}")
+            if m01 == 0 and ((word >> 28) & 3) != 0:
+                require(val < cp_used, f"H0 CP[{pc}] M01_ADDR {val} >= {cp_used}")
+    return cp_used, dp_used
+
+
+def control_and_routes(images, out, routes, medm_modes):
+    traces = {}
+    # Verify Heavy H0 CP + DP
+    h0_cp = words(images / "upu0_cp_iram_init.hex")
+    h0_dp = words(images / "upu0_dp_iram_init.hex")
+    cp_used, dp_used = inspect_heavy_images(h0_cp, h0_dp)
+    traces["upu0"] = heavy_trace(out / "upu0_inst.log", h0_cp, cp_used, h0_dp, dp_used)
+    print(f"upu0 CP_IRAM={cp_used}/1024 DP_IRAM={dp_used}/1024")
+    # Verify UCTL, DSW, Medm M5 & M6
+    for unit in ("uctl", "dsw", *(f"upu{x}" for x in medm_modes)):
+        suffix = "_cp" if unit.startswith("upu") else ""
+        image = words(images / f"{unit}{suffix}_iram_init.hex")
+        used, targets = inspect_medm_image(image)
+        trace = native_trace(out / f"{unit}_inst.log", image, used)
+        traces[unit] = trace
+        print(f"{unit} IRAM={used}/1024 targets={targets}")
+        if unit == "dsw":
+            encoded = sum((word & MASK) << (32 * i) for i, word in enumerate(image[:14]))
+            exact("DSW route", encoded, sum((di + 1) << (6 * do) for do, di in routes.items()))
+            require(all(word >> 32 == 16 + i for i, word in enumerate(image[:14]))
+                    and image[14] == PARK
+                    and [pc for pc, _ in trace[:14]] == list(range(14))
+                    and all(pc == 14 for pc, _ in trace[14:]),
+                    "DSW must adopt a static route")
+        elif unit.startswith("upu"):
+            mode_writes = [word & MASK for _, word in trace if word >> 32 == 15]
+            exact(f"{unit} integer lane modes", mode_writes, [medm_modes[int(unit[3:])]])
+    # Verify all 76 IRAM images across UPT0..3 (unused cores parked, unused DP/TPU zeroed)
+    iram_count = 0
+    for upt in range(4):
+        pfx = "" if upt == 0 else f"upt{upt}_"
+        for unit in (
+            "uctl", "dsw", "tpu",
+            *(f"upu{c}_cp" for c in range(8)),
+            *(f"upu{c}_dp" for c in range(8)),
+        ):
+            name = pfx + unit
+            img = words(images / f"{name}_iram_init.hex")
+            require(len(img) == 1024, f"{name}: IRAM image must contain 1024 words")
+            iram_count += 1
+            if unit == "tpu":
+                require(not any(img), f"{name}: unused TPU IRAM has active instructions")
+            elif unit.endswith("_dp"):
+                core = int(unit[3])
+                if not (upt == 0 and core in ACTIVE_HEAVY):
+                    require(not any(img), f"{name}: unused DP IRAM has active instructions")
+            elif unit in ("uctl", "dsw"):
+                if upt != 0:
+                    require(img[0] == PARK and not any(img[1:]), f"{name}: not parked")
+            else:
+                core = int(unit[3])
+                if core < 4:
+                    if not (upt == 0 and core in ACTIVE_HEAVY):
+                        require(img[0] == PARK_HEAVY and not any(img[1:]), f"{name}: Heavy not parked")
+                elif not (upt == 0 and core in ACTIVE_MEDM):
+                    require(img[0] == PARK and not any(img[1:]), f"{name}: Medm not parked")
+    require(iram_count == 76, f"expected 76 IRAM images, checked {iram_count}")
+    ctl = traces["uctl"]
+    ends = [i for i, (_, word) in enumerate(ctl) if word == SIMEND]
+    require(len(ends) == 1 and all(word == PARK for _, word in ctl[ends[0] + 1:]),
+            "UCTL must reach one SIMEND and park")
+    end = ends[0]
+    for unit, trace in traces.items():
+        require(len(trace) > end, f"{unit}: trace ends before SIMEND C{end}")
+    ports = {di: handshakes(out / f"dsw_di{di}.log", end) for di in set(routes.values())}
+    monitored = {0, 1, 4, 6, 26, 27, 28, 32, 38, 48, 49, 52, 55, 58}
+    for do in routes.keys() & monitored:
+        di = routes[do]
+        exact(f"DSW DI{di}/DO{do}", handshakes(out / f"dsw_do{do}.log", end), ports[di])
+    return traces, end, ports
+
+
+def run_binding(log, case):
+    source = log.read_text(encoding="utf-8")
+    require(re.search(r"^-case\s*:\s*" + case + r"\s*$", source, re.M)
+            and re.search(r"^(?:\+ )?(?:.*/)?upc_(?:noVCD|rls_nw|rls)\.vrl\s*$", source, re.M),
+            "case or upc_noVCD.vrl run identity mismatch")
+    body = source.split("======== [4/5] run_sim ========", 1)[-1].split("======== [5/5]", 1)[0]
+    require(">> Simulation Start" in body and ">> Simulation End" in body
+            and not re.search(r"%Er" r"ror|%Warning|FATAL|Assertion failed|Reached max sim time|not found",
+                              body, re.I), "incomplete simulation or model diagnostic")
+
+
+def locations():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", nargs="?", type=Path, help="archive containing run/in and run/out")
+    args = parser.parse_args()
+    current = Path(__file__).resolve().parent
+    if args.directory:
+        root = args.directory.resolve()
+        source = root if (root / (CASE + ".c")).is_file() else current
+        log = root / "run/out/run_sim.log"
+    else:
+        root = next(p for p in current.parents if (p / "run_all.py").is_file())
+        source = current
+        log = Path(os.environ.get("PUT_CASE_LOG", root / "run/out/run_sim.log"))
+    return root, source, log
+
+
+def shared_reference(source, tmp, *inputs, extra=()):
+    library = Path(tmp) / "reference.so"
+    subprocess.run(["/usr/bin/gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                    "-DCASE_NO_MAIN", "-shared", "-fPIC",
+                    *(str(source / name) for name in inputs), *extra, "-o", str(library)], check=True)
+    return ctypes.CDLL(str(library))
+
+
+def fixture():
+    params, x = [0] * 1024, [0xBAADF00D] * 1024
+    for g, (n, taps, weights) in enumerate(FRAMES):
+        params[g * DESC:g * DESC + 6] = [v & MASK for v in (n, taps, *weights)]
+        values = list(DEFAULT) if g == 0 else [(37 * i + 101 * g) % 301 - 150 for i in range(n)]
+        if g == 1:
+            values[:5] = EXTREME
+        for i, value in enumerate(values):
+            x[g * PITCH + 1 + i] = value & MASK
+    return params, x
+
+
+def references(source, x):
+    with tempfile.TemporaryDirectory(prefix="codex_cw30_ref_") as tmp:
+        c = shared_reference(source, tmp, CASE + ".c").fir_lowpass
+        ptr = ctypes.POINTER(ctypes.c_int32)
+        c.argtypes = (ptr, ctypes.c_int32, ptr, ctypes.c_int32, ptr)
+        c.restype = None
+        raw = (ctypes.c_uint32 * 1024)(*x)
+        result = []
+        for g, (n, taps, b) in enumerate(FRAMES):
+            data = ctypes.cast(ctypes.byref(raw, 4 * (g * PITCH + 1)), ptr)
+            out = (ctypes.c_uint32 * (max(n, 0) + 2))(*([GUARD] * (max(n, 0) + 2)))
+            target = ctypes.cast(ctypes.byref(out, 4), ptr)
+            coefs = (ctypes.c_int32 * 4)(*b)
+            c(data if n > 0 and taps > 0 else None, n, coefs if taps > 0 else None, taps, target)
+            exact(f"C frame {g} guard words", [out[0], out[-1]], [GUARD, GUARD])
+            result.append(list(out[1:-1]))
+    return result
+
+
+def check_frame(g, desc_start, x_reads, source_data, expected, b_stream, pairs):
+    n, taps, b = FRAMES[g]
+    base = g * PITCH + 1
+    f = desc_start - 4  # desc_MRA starts at F+4; first x MRA at F+48
+    active = len(x_reads)
+    if active:
+        exact(f"frame {g} II=1 read cadence", [c for c, _ in x_reads], [f + 48 + i for i in range(n)])
+    coeff = [v if j < taps else 0 for j, v in enumerate(b)]
+
+    def sample(i):
+        return source_data[base + i] if i >= 0 else 0
+
+    for i, (t, _) in enumerate(x_reads):
+        b_hi = (coeff[3] * sample(i - 3) + coeff[2] * sample(i - 2)) & MASK
+        y_ref = (b_hi + coeff[1] * sample(i - 1) + coeff[0] * sample(i)) & MASK
+        exact(f"frame {g} index {i} split-stage reference vs clean C", y_ref, expected[i])
+        b_stream.append((t + 5, b_hi))
+
+    for i, y in enumerate(expected):
+        pairs.append((f + 60 + i, BASE2 + base + i, y))
+
+    if n <= 0:
+        print(f"frame={g} n={n} taps={taps} desc_MRA={desc_start} x_reads=0 writes=0")
+        return None
+    first = x_reads[0][0] if active else desc_start
+    commit = f + 61 + (n - 1)
+    ii = 1 if n > 1 else "NA"
+    print(f"frame={g} n={n} taps={taps} desc_MRA={desc_start} first_timed_MRA={first} "
+          f"x_reads={active} first_pair={f + 60} last_pair={commit - 1} last_commit={commit} "
+          f"e2e={commit - first} II={ii}")
+    return commit - first
+
+
+def verify(root, source):
+    image, out = root / "run/in", root / "run/out"
+    traces, end, ports = control_and_routes(image, out, ROUTES, {5: 0, 6: 0})
+    params, x = fixture()
+    exact("descriptor and true coefficients", words(image / "udm_mb0_init.hex"), params)
+    exact("x input bank", words(image / "udm_mb1_init.hex"), x)
+    exact("output bank initial zeros", words(image / "udm_mb2_init.hex"), [0] * 1024)
+    expected = references(source, x)
+    all_reads, return_words = [], []
+    for g, (n, taps, _) in enumerate(FRAMES):
+        active = max(n, 0) if taps > 0 else 0
+        all_reads += list(range(BASE0 + g * DESC, BASE0 + g * DESC + 6))
+        all_reads += list(range(BASE1 + g * PITCH + 1, BASE1 + g * PITCH + 1 + active))
+        return_words += params[g * DESC:g * DESC + 6] + x[g * PITCH + 1:g * PITCH + 1 + active]
+    reads, wa, wd, b_di11 = ports[0], ports[1], ports[13], ports[11]
+    exact("all MRA (descriptors and one x read per active sample)",
+          [addr for _, addr in reads], all_reads)
+    exact("MWA/MWD pairing", [c for c, _ in wa], [c for c, _ in wd])
+    pos = 0
+    b_stream = []
+    pair = []
+    delays = []
+    for g, ((n, taps, _), answer) in enumerate(zip(FRAMES, expected)):
+        begin = reads[pos][0]
+        active = max(n, 0) if taps > 0 else 0
+        exact(f"frame {g} six descriptor ticks", [t for t, _ in reads[pos:pos + 6]], list(range(begin, begin + 6)))
+        frame_data = reads[pos + 6:pos + 6 + active]
+        delays.append(check_frame(g, begin, frame_data, x, answer, b_stream, pair))
+        pos += 6 + active
+    exact("M5->M6 high-tap partial stream (DI11)", b_di11, b_stream)
+    exact("all actual MWA/MWD and C words",
+          [(tick, addr, data) for (tick, addr), (_, data) in zip(wa, wd)], pair)
+    exact("all business MRD", ports[20], [(c + 2, v) for (c, _), v in zip(reads, return_words)])
+
+    pulses = [t for t, (_, word) in enumerate(traces["uctl"]) if word == START_PULSE]
+    exact("cold start and one pulse per frame", len(pulses), len(FRAMES) + 1)
+    exact("final runtime frame slot", end - pulses[-1], FINAL_SLOT_TICKS)
+    parks = []
+    for core in (*ACTIVE_HEAVY, *ACTIVE_MEDM):
+        park = PARK_HEAVY_ACTIVE if core in ACTIVE_HEAVY else PARK
+        trace = traces[f"upu{core}"]
+        last_active = max((t for t, (_, word, *_) in enumerate(trace) if word != park), default=-1)
+        require(last_active + 1 < end, f"UPU{core}: missing final park before SIMEND")
+        parks.append(last_active + 1)
+    last_commit = wa[-1][0] + 1 if wa else 0
+    last_park = max(parks)
+    quiet_cycles = end - max(last_commit, last_park)
+    require(quiet_cycles >= 16, f"SIMEND tail {quiet_cycles} cycles from final commit/park")
+    items = len(pair)
+    print(f"x_reads={pos - 6 * len(FRAMES)} write_bitmatch={items}/{items} "
+          f"last_commit=C{last_commit} last_park=C{last_park} quiet_cycles={quiet_cycles} "
+          f"extra_beats=0 missing_beats=0 SIMEND=1 (C{end})")
+    return items, delays[0]
+
+
+def main():
+    root, source, log = locations()
+    run_binding(log, CASE)
+    count, delay = verify(root, source)
+    print("=== PERFORMANCE (UPT0) ===")
+    print("dtype           : int32")
+    print("core            : Mixed/UPT0")
+    print("alu count       : 5 (1 Heavy + 2 Medm; 3 UPU cores: H0 dual-AGU, M5 tap3+tap2, M6 tap1+tap0)")
+    print("input num       : 16")
+    print("net throughput  : 1 cyc/result")
+    print("per-alu ii      : 5 alu*cyc/result")
+    print("ii bound        : 1 cyc/sample")
+    print(f"e2e delay       : {delay} cyc (first x MRA to last SRAM commit)")
+    print(f"e2e throughput  : {delay / 16:.4g} cyc/input")
     print("=== SUMMARY ===")
-    print(f"bit_match     : {r['match']}")
-    print(f"bit_mismatch  : {r['mismatch']}")
-    print(f"extra_beats   : {r['extra']}")
-    print(f"missing_beats : {r['missing']}")
-    print(f"RESULT        : {'PASS' if r['pass'] else 'FAIL'}")
-    print("=================================== ")
-    if not getattr(args, "no_perf", False):
-        from checker_lib import report_dsw_performance
-        _in_n = len(EXPECT) if EXPECT is not None else 0
-        report_dsw_performance(
-            f"{log0.name} / expect",
-            log0,
-            input_num=_in_n,
-            base=base,
-            max_beats=_in_n if _in_n > 0 else None,
-        )
-    return 0 if r["pass"] else 1
+    print(f"bit_match       : {count}")
+    print("bit_mismatch    : 0")
+    print("RESULT          : PASS")
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        main()
+    except (OSError, ValueError, IndexError, subprocess.CalledProcessError) as error:
+        print(f"ERROR: {error}")
+        print("RESULT          : FAIL")
+        sys.exit(1)

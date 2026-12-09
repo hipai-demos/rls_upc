@@ -1,27 +1,25 @@
-#include <stdint.h>
+/* ew_add_fp32 — y[i] = a[i] + b[i]。逐点加法，无归约。 */
 #include <stdio.h>
 
-/* y[i] = a[i] + b[i], uint32 wrap. Ventus-aligned N=64 vecadd. */
-void ew_add(const int32_t *a, const int32_t *b, int32_t *y, int n)
-{
-    int i;
-    for (i = 0; i < n; i++)
-        y[i] = (int32_t)((uint32_t)a[i] + (uint32_t)b[i]);
+void ew_add_fp32(const float* a, const float* b, float* y, int n) {
+  int i;
+  /* 迭代间无依赖（y 不覆盖后续输入）：各 i 写各自的 y[i]。 */
+  for (i = 0; i < n; ++i) {
+    y[i] = a[i] + b[i];
+  }
 }
 
-int main(void)
-{
-    enum { N = 64 };
-    int32_t a[N], b[N], y[N];
-    int i, fail = 0;
-    for (i = 0; i < N; i++) {
-        a[i] = i;
-        b[i] = 1;
-    }
-    ew_add(a, b, y, N);
-    for (i = 0; i < N; i++)
-        if (y[i] != i + 1)
-            fail = 1;
-    printf(fail ? "FAIL ah01_ew_add\n" : "PASS ah01_ew_add N=64\n");
-    return fail;
+/* 修订 2026-11-02：统一FP32入口；main只准备数据并调用，独立验证不混入算子。 */
+#ifndef AIHOT_NO_MAIN
+int main(void) {
+  const int n = 64;
+  float a[n], b[n], y[n];
+  for (int i = 0; i < n; ++i) {
+    a[i] = (float)(i % 17 - 8) * 0.25f;
+    b[i] = (float)(i % 11 - 5) * 0.125f;
+  }
+  ew_add_fp32(a, b, y, n);
+  printf("ew_add_fp32: n=%d, y[0]=%.9g\n", n, y[0]);
+  return 0;
 }
+#endif
