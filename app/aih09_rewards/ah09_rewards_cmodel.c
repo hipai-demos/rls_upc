@@ -71,3 +71,33 @@ void rewards_fp32_cmodel_rsqrt(const cm_f32 *scores,cm_f32 *rewards,int g,cm_f32
     cm_f32 inv=alu_sfu_alg(ALU_SFU_RSQRT,ve,ALU_RM_RNE).y;
     for(int i=0;i<g;++i)rewards[i]=cm_mul(cm_sub(scores[i],mean),inv);
 }
+
+/* 2026-12-10: UPT0 的滚动反馈为七拍。最后七项按槽 1..6、0 退休。 */
+static cm_f32 combine_partials(const cm_f32 sum[7]) {
+    cm_f32 first = cm_add(cm_add(sum[1], sum[2]), cm_add(sum[3], sum[4]));
+    cm_f32 second = cm_add(cm_add(sum[5], sum[6]), sum[0]);
+    return cm_add(first, second);
+}
+
+void rewards_fp32_cmodel_parallel(const cm_f32 *scores, cm_f32 *rewards, int g, cm_f32 eps) {
+    cm_error = CM_OK;
+    if (g != 64) {
+        cm_error = CM_ARGUMENT_DOMAIN;
+        return;
+    }
+
+    const cm_f32 inv_count = UINT32_C(0x3c800000);
+    cm_f32 sum[7] = {0};
+    cm_f32 squares[7] = {0};
+    for (int i = 0; i < g; ++i)
+        sum[i % 7] = cm_add(sum[i % 7], scores[i]);
+    cm_f32 mean = cm_mul(combine_partials(sum), inv_count);
+    for (int i = 0; i < g; ++i) {
+        cm_f32 d = cm_sub(scores[i], mean);
+        squares[i % 7] = alu_ffma(d, d, squares[i % 7], ALU_RM_RNE).y;
+    }
+    cm_f32 variance_eps = cm_add(cm_mul(combine_partials(squares), inv_count), eps);
+    cm_f32 inv = alu_sfu_alg(ALU_SFU_RSQRT, variance_eps, ALU_RM_RNE).y;
+    for (int i = 0; i < g; ++i)
+        rewards[i] = cm_mul(cm_sub(scores[i], mean), inv);
+}

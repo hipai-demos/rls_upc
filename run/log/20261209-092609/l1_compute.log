@@ -25,7 +25,7 @@ archive dsw logs x182; checker reads those same bytes
 cp ./app/l1_compute/ref_out.hex ./run/out/ref_out.hex
 ./app/l1_compute/l1_compute_check.py
 l1_compute：同次Heavy/UPT0 + Medm/UPT1，N=16，seed=0
-root: <rls_upc>
+root: /home/daxiang/project/gitlab/rls_upc_20261209
 Heavy / UPT0：独立C、16读请求/返回、四路分量、16结果/写地址及一次返回16全部一致；均ready=1。
 Heavy / UPT0：写地址/数据逐项同周期接受；WS_SIMEND=180，日志尾部=191。
 === PERFORMANCE (Heavy / UPT0) ===

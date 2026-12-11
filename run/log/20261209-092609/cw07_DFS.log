@@ -28,7 +28,7 @@ cp ./app/cw07_DFS/ref_out.hex ./run/out/ref_out.hex
 ./app/cw07_DFS/cw07_DFS_check.py
 =================================== 
 case: cw07_DFS
-root: <rls_upc>
+root: /home/daxiang/project/gitlab/rls_upc_20261209
 result: dsw_di1.log vs ref_out.hex: 4/4 matched, 4 observed
 === PERFORMANCE (dsw_di1.log) ===
 input num      : 4

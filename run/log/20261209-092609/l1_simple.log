@@ -25,11 +25,11 @@ archive dsw logs x182; checker reads those same bytes
 cp ./app/l1_simple/ref_out.hex ./run/out/ref_out.hex
 ./app/l1_simple/l1_simple_check.py
 l1_simple：UPT0 Heavy + UPT1 Medm，同次运行
-root           : <rls_upc>
+root           : /home/daxiang/project/gitlab/rls_upc_20261209
 input num      : 16
 === Heavy / UPT0 ===
-ref : <rls_upc>/app/l1_simple/ref_out.hex (16 words)
-log : <rls_upc>/run/out/dsw_di1.log (16 vld=1 beats)
+ref : /home/daxiang/project/gitlab/rls_upc_20261209/app/l1_simple/ref_out.hex (16 words)
+log : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/dsw_di1.log (16 vld=1 beats)
 compare_len : 16
 bit_match   : 16
 bit_mismatch: 0
@@ -38,7 +38,7 @@ subcheck: PASS
 Heavy / UPT0: UCTL start=0, WS_SIMEND=63
 === PERFORMANCE (Heavy / UPT0) ===
 upu count      : 2
-log            : <rls_upc>/run/out/dsw_di1.log (16 vld=1 beats)
+log            : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/dsw_di1.log (16 vld=1 beats)
 input num      : 16 (__in_len)
 net throughput : 1 cyc/result
 e2e start      : cyc=0 (uctl first inst after reset)
@@ -47,8 +47,8 @@ e2e delay      : 41 cycles
 e2e throughput : 2.562 cyc/input (e2e_delay / input_num)
 
 === Medm / UPT1 ===
-ref : <rls_upc>/app/l1_simple/ref_out.hex (16 words)
-log : <rls_upc>/run/out/upt1_dsw_di9.log (16 vld=1 beats)
+ref : /home/daxiang/project/gitlab/rls_upc_20261209/app/l1_simple/ref_out.hex (16 words)
+log : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/upt1_dsw_di9.log (16 vld=1 beats)
 compare_len : 16
 bit_match   : 16
 bit_mismatch: 0
@@ -57,7 +57,7 @@ subcheck: PASS
 Medm / UPT1: UCTL start=0, WS_SIMEND=63
 === PERFORMANCE (Medm / UPT1) ===
 upu count      : 2
-log            : <rls_upc>/run/out/upt1_dsw_di9.log (16 vld=1 beats)
+log            : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/upt1_dsw_di9.log (16 vld=1 beats)
 input num      : 16 (__in_len)
 net throughput : 1 cyc/result
 e2e start      : cyc=0 (uctl first inst after reset)

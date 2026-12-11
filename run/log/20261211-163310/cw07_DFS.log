@@ -1,0 +1,26 @@
+logdir run/log/single/cw07_DFS/20261211-163337
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw07_DFS
+
+@ 2. compiling sw 
+cp ./app/cw07_DFS/cw07_DFS.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+./app/cw07_DFS/cw07_DFS_check.py
+
+run time: 2-sw compile: 0.3s  ; 3-hw compile: 0.2s  ; 4-run hw sim: 4.6s  ; 5-check result: 0.5s  total: 8.8s
+check result: PASS
+
+cw07_DFS  | 6         | PASS 6/6 | 496       | 88             | 82.67          | 176
+

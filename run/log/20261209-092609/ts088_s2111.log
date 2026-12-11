@@ -26,7 +26,7 @@ cp uasm_ref ts088_s2111_parameters.txt
 ./app/ts088_s2111/ts088_s2111_check.py
 ========================================================================
 ts088_s2111 检查报告  (M=16x16=256, inner=225, Paradigm 3: Anti-Diagonal Wavefront + Dual-Lane FDIV.S)
-root           : <rls_upc>
+root           : /home/daxiang/project/gitlab/rls_upc_20261209
 
 === PERFORMANCE (Heavy(2)+Medm(1) / UPT0) ===
 core           : Heavy+Medm

@@ -157,24 +157,6 @@ def _synth_aih05_side() -> bool:
     return True
 
 
-def _synth_aih08_side() -> bool:
-    # Checker expects [INPUTS, 0, 2, 3] with INPUTS=16*16.
-    _write_words(OUT_DIR / "ah08_parameters.txt", [256, 0, 2, 3])
-    emit("synth aih08_parameters.txt\n")
-    return True
-
-
-def _synth_aih24_side() -> bool:
-    """Load the plan bound to this image. The checker verifies it against bank 3 metadata."""
-    import json
-
-    case_dir = APP / "aih24_bp"
-    plan = load_image_contract(case_dir, IN_DIR / "prog.hex")["plan"]
-    write_exact(OUT_DIR / "ah24_plan.json", (json.dumps(plan, indent=2) + "\n").encode("utf-8"))
-    emit("load aih24 plan for the frozen program image\n")
-    return True
-
-
 def _write_case_parameters(name: str) -> bool:
     """Write parameter vectors required by the checker, taken from that case's C or checker contract."""
     table = {
@@ -222,10 +204,6 @@ def ensure_uasm_side(name: str) -> None:
     IN_DIR.mkdir(parents=True, exist_ok=True)
     try:
         if name == "aih05_reduce" and _synth_aih05_side():
-            return
-        if name == "aih08_rmsnorm" and _synth_aih08_side():
-            return
-        if name == "aih24_bp" and _synth_aih24_side():
             return
     except Exception as exc:
         emit(f"ensure_uasm_side: synth skipped: {exc}\n")

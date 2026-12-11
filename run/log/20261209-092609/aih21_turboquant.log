@@ -27,7 +27,7 @@ cp ./app/aih21_turboquant/ref_out.hex ./run/out/ref_out.hex
 ./app/aih21_turboquant/ah21_turboquant_check.py
 =================================== 
 case: aih21_turboquant
-root: <rls_upc>
+root: /home/daxiang/project/gitlab/rls_upc_20261209
 result: dsw_di1.log vs ref_out.hex: 2/2 matched, 2 observed
 === SUMMARY ===
 input num      : 2
@@ -41,7 +41,7 @@ RESULT        : PASS
 =================================== 
 === PERFORMANCE (result) ===
 alu count      : 1 (1 Heavy + 0 Medm; 1 UPU cores)
-log            : <rls_upc>/run/out/dsw_di1.log (2 events)
+log            : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/dsw_di1.log (2 events)
 input num      : 2
 net throughput : 34 cyc/result
 per-alu ii     : 34 alu*cyc/result

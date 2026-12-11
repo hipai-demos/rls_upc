@@ -26,7 +26,7 @@ cp uasm_ref ts150_vdotr_parameters.txt
 ./app/ts150_vdotr/ts150_vdotr_check.py
 ========================================================================
 ts150_vdotr 检查报告  (N=160, FP32 dot product reduction)
-root           : <rls_upc>
+root           : /home/daxiang/project/gitlab/rls_upc_20261209
 
 === PERFORMANCE (Heavy / UPT0) ===
 core           : Heavy

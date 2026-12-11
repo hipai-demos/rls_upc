@@ -24,7 +24,7 @@ archive dsw logs x182; checker reads those same bytes
 @ 5. checking result 
 cp ./app/l1_branch3/ref_out.hex ./run/out/ref_out.hex
 ./app/l1_branch3/l1_branch3_check.py
-C reference    : <rls_upc>/app/l1_branch3/l1_branch3.c (本次原始输入，直接调用branch3)
+C reference    : /home/daxiang/project/gitlab/rls_upc_20261209/app/l1_branch3/l1_branch3.c (本次原始输入，直接调用branch3)
 === l1_branch3 (Heavy / UPT0) ===
 比较范围：32项输出及两个返回；日志请求、配对、接受、范围、前缀与静默另行检查
 bit_match     : 34

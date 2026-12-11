@@ -66,6 +66,26 @@ static void rotation_coefficients(float app, float aqq, float apq, float *c, flo
 {
     float x = app - aqq;
     float y = 2.0f * apq;
+    if (isinf(x) || isinf(y)) {
+        /* Rounded binary32 sin/cos of the standard C half-angles 0, pi/8,
+           pi/4, 3*pi/8, pi/2. Keep the sign of y, including a signed zero. */
+        float sine_magnitude;
+        if (!isinf(y)) {
+            *c = x < 0.0f ? -0x1.777a5cp-25f : 1.0f;
+            sine_magnitude = x < 0.0f ? 1.0f : 0.0f;
+        } else if (!isinf(x)) {
+            *c = 0x1.6a09e6p-1f;
+            sine_magnitude = *c;
+        } else if (x < 0.0f) {
+            *c = 0x1.87de2ap-2f;
+            sine_magnitude = 0x1.d906bcp-1f;
+        } else {
+            *c = 0x1.d906bcp-1f;
+            sine_magnitude = 0x1.87de2cp-2f;
+        }
+        *s = copysignf(sine_magnitude, y);
+        return;
+    }
     float ax = fabsf(x);
     float ay = fabsf(y);
     float scale = ax > ay ? ax : ay;

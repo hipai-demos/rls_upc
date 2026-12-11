@@ -1,0 +1,26 @@
+logdir run/log/single/aih24_bp/20261211-173326
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih24_bp
+
+@ 2. compiling sw 
+cp ./app/aih24_bp/aih24_bp.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+load aih24 plan for the frozen program image
+./app/aih24_bp/ah24_bp_check.py
+
+run time: 2-sw compile: 0.3s  ; 3-hw compile: 0.2s  ; 4-run hw sim: 17.2s  ; 5-check result: 3.5s  total: 24.6s
+check result: PASS
+
+aih24_bp  | 16384     | PASS 1024/1024 | 2497      | 0.07           | 0.15           | 0.79

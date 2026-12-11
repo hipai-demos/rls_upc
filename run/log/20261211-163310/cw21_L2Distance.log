@@ -1,0 +1,25 @@
+logdir run/log/single/cw21_L2Distance/20261211-172541
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw21_L2Distance
+
+@ 2. compiling sw 
+cp ./app/cw21_L2Distance/cw21_L2Distance.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+./app/cw21_L2Distance/cw21_L2Distance_check.py
+
+run time: 2-sw compile: 0.3s  ; 3-hw compile: 0.2s  ; 4-run hw sim: 8.6s  ; 5-check result: 0.7s  total: 13.1s
+check result: PASS
+
+cw21_L2Distance | 32        | PASS 7/7 | 176       | 1              | 5.5            | 2

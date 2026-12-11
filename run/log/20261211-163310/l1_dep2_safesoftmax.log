@@ -1,0 +1,26 @@
+logdir run/log/single/l1_dep2_safesoftmax/20261211-173359
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: l1_dep2_safesoftmax
+
+@ 2. compiling sw 
+cp ./app/l1_dep2_safesoftmax/l1_dep2_safesoftmax.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp uasm_ref l1_dep2_safesoftmax_layout.txt
+./app/l1_dep2_safesoftmax/l1_dep2_safesoftmax_check.py
+
+run time: 2-sw compile: 0.4s  ; 3-hw compile: 0.2s  ; 4-run hw sim: 12.8s  ; 5-check result: 1.7s  total: 18.5s
+check result: PASS
+
+l1_dep2_safesoftmax | 128       | PASS     | 798       | 6.23           | 6.23           | 12.47

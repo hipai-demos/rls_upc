@@ -24,7 +24,7 @@ archive dsw logs x182; checker reads those same bytes
 @ 5. checking result 
 cp ./app/l1_compute_upc/ref_out.hex ./run/out/ref_out.hex
 ./app/l1_compute_upc/l1_compute_upc_check.py
-release: no .v in this package, skip stub gate (<rls_upc>/app/l1/2_compute_upc/l1_compute_upc.v)
+release: no .v in this package, skip stub gate (/home/daxiang/project/gitlab/rls_upc_20261209/app/l1/2_compute_upc/l1_compute_upc.v)
 ================================================================
 PORT MAPPING
 ================================================================
@@ -67,11 +67,11 @@ merge  : or
 Primary stream: PASS
 ================================================
 === PERFORMANCE ===
-uctl log       : <rls_upc>/run/out/uctl_inst.log
+uctl log       : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/uctl_inst.log
 input num      : 16 (__in_len)
 
 === PERFORMANCE (upt0-3 dsw di0 (or-merge, cycle align) / ref_out) ===
-log            : <rls_upc>/app/l1_compute_upc/../../run/out/dsw_di0.log (16 vld=1 beats)
+log            : /home/daxiang/project/gitlab/rls_upc_20261209/app/l1_compute_upc/../../run/out/dsw_di0.log (16 vld=1 beats)
 input num      : 16 (__in_len)
 net throughput : 1 cyc/result
 e2e start      : cyc=0 (uctl first inst after reset)
@@ -79,7 +79,7 @@ e2e end        : cyc=58 (last vld beat cyc=56 + 2 udm)
 e2e delay      : 58 cycles
 e2e throughput : 3.625 cyc/input (e2e_delay / input_num)
 
-[REPORT] -> <rls_upc>/run/out/check_report.md
+[REPORT] -> /home/daxiang/project/gitlab/rls_upc_20261209/run/out/check_report.md
 === medm sidecar (dsw_di9 / PRMT) ===
 SKIP: upc .v medm deferred (no UPT*_UPU4 IRAM macros); hevy-only gate
 Medm sidecar: SKIP

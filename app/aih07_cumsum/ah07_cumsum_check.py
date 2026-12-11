@@ -25,23 +25,22 @@ import ctypes as ct
 import datetime as dt
 import importlib.util
 import json
+import math
 import os
 from pathlib import Path
-try:
-    from release_bitmatch import checker_report_path
-except ImportError:
-    checker_report_path = lambda p: p
 import random
 import re
 import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 
 ROOT = next(p for p in Path(__file__).resolve().parents if (p / "run_all.py").is_file())
 SOURCES = ["alu_int.c", "alu_rtl_fp.c", "alu_ieee.c", "alu_sfu.c"]
 CASE = "ah07_cumsum"
-WRITEBACK_PROFILE = "cumsum_startup_overlap_v1"
+WRITEBACK_PROFILE = "cumsum_8_chunk_single_upt"
+STARTUP_LEGACY_PROFILE = "cumsum_startup_overlap_v1"
 IMPLEMENTATION_COUNT = 3
 
 
@@ -73,8 +72,15 @@ def command(argv: list[str], cwd: Path, log: Path) -> None:
 
 def inputs(n: int, distribution: str, seed: int) -> tuple[list[int], list[int]]:
     if distribution == "regular":
-        a = [u32((i % 17 - 8) * 0.25) for i in range(n)]
+        a = [u32((i % 17 - 8) * 0.125) for i in range(n)]
         b = [u32((i % 11 - 5) * 0.125) for i in range(n)]
+    elif distribution in ("zero", "boundaries"):
+        a = [0] * n
+        b = [u32(3.0)] * n
+        if distribution == "boundaries":
+            length=max(1,n//8)
+            for i, value in ((0,2.0),(1,-2.0),(length-1,1.0),(length,0.75),(2*length-1,-0.25),(n-1,-1.25)):
+                a[i]=u32(value)
     else:
         rng = random.Random(seed)
         a = [u32(rng.uniform(-8, 8)) for _ in range(n)]
@@ -97,10 +103,11 @@ def reference(model: Path, work: Path, a: list[int], b: list[int],
     aa, bb = words(*a), words(*b)
     count = n
     yy = (ct.c_uint32 * count)()
-    model_fn = lib.cumsum_fp32_cmodel
-    model_fn.argtypes = [ct.POINTER(ct.c_uint32)] * 2 + [ct.c_int]
+    local=(ct.c_uint32 * n)()
+    model_fn = lib.cumsum_fp32_cmodel_chunked
+    model_fn.argtypes = [ct.POINTER(ct.c_uint32)] * 3 + [ct.c_int]
     model_fn.restype = None
-    model_fn(aa, yy, n)
+    model_fn(aa, yy, local, n)
     expected = list(yy)
     standard_fn = lib.cumsum_fp32
     floats = ct.c_float * len(a)
@@ -111,6 +118,7 @@ def reference(model: Path, work: Path, a: list[int], b: list[int],
     standard_fn(fa, fy, n)
     standard = list(ct.cast(fy, ct.POINTER(ct.c_uint32 * count)).contents)
     write_hex(work / "run/out/cmodel.hex", expected)
+    write_hex(work / "run/out/local_ref.hex", list(local)[:8*(n//8) if n>=16 else 0])
     write_hex(work / "run/out/standard.hex", standard)
     return expected, standard
 
@@ -159,7 +167,18 @@ def simulate(work: Path, n: int, simulator: str, define_hw: list[str]) -> None:
              "-DAIHOT_EXTERNAL_INPUTS",
              "-s", "UASM_run", "-o", str(binary), str(wrapper)], work, work / "assemble-build.log")
     command(["/usr/bin/vvp", str(binary)], work, work / "assemble.log")
-    command(sim_command, work, work / "simulation.log")
+    if "WAVE_VCD_DISABLE" in args.define_hw:
+        with tempfile.TemporaryDirectory(prefix="codex_ah07_") as tmp:
+            sim=Path(tmp)
+            (sim/"run").mkdir()
+            (sim/"run/in").symlink_to(in_dir,target_is_directory=True)
+            (sim/"run/out").mkdir()
+            command(sim_command,sim,work/"simulation.log")
+            for name in [*(f"dsw_di{i}.log" for i in (*range(16),20)),
+                         "dsw_do48.log","dsw_do49.log","uctl_inst.log"]:
+                shutil.copy2(sim/"run/out"/name,work/"run/out"/name)
+    else:
+        command(sim_command, work, work / "simulation.log")
 
 
 def beats(path: Path) -> list[tuple[int, int]]:
@@ -184,7 +203,7 @@ def public_run(model: Path) -> tuple[Path, dict, list[int], list[int]]:
     if not (public_root / "run/in").is_dir() or not (public_root / "run/out").is_dir():
         public_root = ROOT
     parameters = read_hex(public_root / "run/out/ah07_parameters.txt")
-    if len(parameters) != 4 or not (3 <= parameters[0] <= 512) or parameters[1:3] != [0,1] or parameters[3] != IMPLEMENTATION_COUNT:
+    if len(parameters) != 4 or not (3 <= parameters[0] <= 512) or parameters[1:] != [0,1,1]:
         raise ValueError(f"ah07 本次装配参数不符：{parameters}")
     n = parameters[0]
     log = Path(os.environ.get("PUT_CASE_LOG") or public_root / "run/out/run_sim.log").resolve()
@@ -226,7 +245,7 @@ def public_run(model: Path) -> tuple[Path, dict, list[int], list[int]]:
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
         report = f"Run: {work}\nRESULT: FAIL before output comparison\n{error}\n"
         (work / "bitmatch.txt").write_text(report, encoding="utf-8")
-        checker_report_path(Path(__file__).with_name("bitmatch.txt")).write_text(report, encoding="utf-8")
+        Path(__file__).with_name("bitmatch.txt").write_text(report, encoding="utf-8")
         raise
     print(f"case artifacts : {work}")
     return work, info, expected, standard
@@ -235,6 +254,8 @@ def public_run(model: Path) -> tuple[Path, dict, list[int], list[int]]:
 def implementation_layout(info: dict) -> list[dict]:
     profile = info["writeback_profile"]
     if profile == WRITEBACK_PROFILE:
+        return [{"name": "Chunked", "upt": 0, "data_di": 2, "accept_offset": 1}]
+    if profile == STARTUP_LEGACY_PROFILE:
         return [
             {"name": "Heavy", "upt": 0, "data_di": 1, "accept_offset": 1},
             {"name": "Medm", "upt": 1, "data_di": 9, "accept_offset": 1},
@@ -473,6 +494,78 @@ def check_function(work: Path, impl: dict, target: list[int],
     }
 
 
+def check_chunked(work: Path, target: list[int], model: list[int], standard: list[int], original: list[int]) -> dict:
+    n=len(original)
+    block=n//8 if n>=16 else 0
+    count=block*8
+    rest=list(range(count,n))
+    indexed=[b*block+j for j in range(block) for b in range(8)]
+    local=read_hex(work/"run/out/local_ref.hex")
+    def signal(name):
+        return beats(work/"run/out"/f"dsw_{name}.log")
+    rd, mrd=signal("di0"),signal("di20")
+    wa, wd=signal("do48"),signal("do49")
+    read_back=[j*8+b for b in range(8) for j in range(block)]
+    read_addrs=[0x400+i for i in indexed]+[0x1000+i for i in read_back]+[0x400+i for i in rest]
+    read_data=[original[i] for i in indexed]+[local[i] for i in read_back]+[original[i] for i in rest]
+    errors=[]
+    if [value for _,value in rd]!=read_addrs or mrd!=[(t+2,v) for (t,_),v in zip(rd,read_data)]:
+        errors.append("原始输入或 MB2 局部前缀的实际读址/读回不符")
+    if [v for _,v in wa]!=[0x1000+i for i in range(count)]+[0x4000+i for i in range(n)]:
+        errors.append("MB2 工作区或 MB4 写口实际地址不符")
+    if [v for _,v in wd[:count]]!=local:
+        errors.append("块内前缀的实际写回与设备参考不符")
+    if [t for t,_ in wa]!=[t for t,_ in wd] or signal("di3")!=wa or signal("di2")!=wd:
+        errors.append("实际业务和工作区写对没有同拍配对")
+    if count and len(wa)>=count and len(rd)>count and rd[count][0]<=wa[count-1][0]+1:
+        errors.append("MB2 末写尚未接受就开始重读")
+    if any(signal(f"di{i}") for i in (1,*range(4,16))):
+        errors.append("存在其他核或通道的非约定事务")
+    route_words=read_hex(work/"run/in/dsw_iram_init.hex")[:14]
+    route=sum((word & 0xffffffff) << (32*i) for i,word in enumerate(route_words))
+    routes={2:21,26:1,48:4,49:3}
+    if any((route>>(6*i))&63!=routes.get(i,0) for i in range(74)):
+        errors.append("实际静态 DSW 路由不符")
+    for bank in (2,4):
+        if read_hex(work/"run/in"/f"udm_mb{bank}_init.hex")!=[0x7fc00001]*1024:
+            errors.append(f"MB{bank} 初值镜像的哨兵不符")
+    output=wd[count:]
+    bad=[(i,f"{e:08x}",f"{v:08x}") for i,(e,(_,v)) in enumerate(zip(target,output)) if e!=v]
+    unit=2.0**-24
+    def gamma(k):
+        return k*unit/(1-k*unit)
+    input_scale=0.0
+    max_ulp=0
+    for i,(std,(_,got)) in enumerate(zip(standard,output)):
+        input_scale+=abs(f32(original[i]))
+        if got==std:
+            continue
+        dev_steps=block+8+len(rest)+1 if block else i+1
+        bound=(gamma(i+1)+gamma(dev_steps))*input_scale
+        if not abs(f32(got)-f32(std))<=bound:
+            errors.append(f"前缀[{i}]超出向前舍入误差界")
+        if (got & 0x7fffffff) or (std & 0x7fffffff):
+            g=(~got & 0xffffffff) if got>>31 else got|0x80000000
+            s=(~std & 0xffffffff) if std>>31 else std|0x80000000
+            max_ulp=max(max_ulp,abs(g-s))
+    passed=not errors and not bad and len(output)==n
+    return {"name":"Chunked","upt":0,"upu_count":2,"expected":n,"actual":len(output),
+            "bit_match":min(n,len(output))-len(bad),"mismatches":len(bad),"mismatch_detail":bad,
+            "extra_beats":max(0,max(len(wa),len(wd))-count-n),
+            "missing_beats":max(0,count+n-min(len(wa),len(wd))),
+            "transaction_errors":errors,"write_data_log":"dsw_do49.log","write_stream":output,
+            "write_addresses":wa[count:],"input_stream":mrd[:count]+(mrd[2*count:] if count else mrd),
+            "writeback":{"pass":passed,"counts":{"write_address":len(wa[count:]),"write_data":len(output)},
+                         "observation":"DSW DO48/49 同拍就绪，下一上升沿作为写接受"},
+            "standard_bit_differences":sum(m!=s for m,s in zip(model,standard)),
+            "upu_standard_bit_differences":sum(s!=v for s,(_,v) in zip(standard,output)),
+            "max_abs_error_vs_standard":max((abs(f32(m)-f32(s)) for m,s in zip(model,standard)),default=0),
+            "max_ulp_vs_standard":max_ulp,"scratch_written":count,
+            "phase_raw_first":rd[0][0] if rd else None,
+            "phase_scratch_end":wa[count-1][0]+1 if count and len(wa)>=count else None,
+            "phase_final_read_first":rd[count][0] if len(rd)>count else None,"pass":passed}
+
+
 def compute_performance(work: Path, impl: dict, result: dict) -> dict:
     prefix = log_prefix(impl)
     p = work / f"run/out/{prefix}uctl_inst.log"
@@ -520,12 +613,14 @@ def print_report(result: dict, work: Path, *, show_perf: bool) -> None:
     print(f"model vs C bits: {result['standard_bit_differences']} differences")
     print(f"UPU vs C bits  : {result['upu_standard_bit_differences']} differences")
     print(f"max abs error  : {result['max_abs_error_vs_standard']:.9g} (cmodel vs standard C)")
+    if "max_ulp_vs_standard" in result:
+        print(f"max ULP error  : {result['max_ulp_vs_standard']} (UPU vs standard C)")
     if show_perf:
         print(f"输入 II        : {result['input_ii'] if result['input_ii'] is not None else '非固定'} cyc/input")
         print(f"输出间隔       : {result['output_ii'] if result['output_ii'] is not None else '非固定'} cyc/result")
         print(f"\n=== PERFORMANCE ({label}) ===")
         print("dtype          : fp32")
-        heavy_n, medm_n = (4, 4) if result["name"] == "Full" else (1, 1)
+        heavy_n, medm_n = {"Full":(4,4),"Chunked":(2,0)}.get(result["name"],(1,1))
         alu_n = heavy_n + 2 * medm_n
         print(f"alu count      : {alu_n} ({heavy_n} Heavy + {medm_n} Medm; {result['upu_count']} UPU cores)")
         role = ("Heavy UPU0原始读址/顺序FADD，Medm UPU4辅助写址"
@@ -533,6 +628,8 @@ def print_report(result: dict, work: Path, *, show_perf: bool) -> None:
                 "Medm UPU4 lane1顺序FADD、lane0写址，Heavy UPU0辅助读址")
         if result["name"] == "Full":
             role = "4 Heavy+4 Medm全部部署；H0写址，另外7核按区间重算原序前缀"
+        elif result["name"] == "Chunked":
+            role = "2 Heavy，读址、块内前缀与逐块偏移；短流顺序累加"
         print(f"核型与分工     : {role}")
         if result["name"] == "Full":
             print(f"物理输入/计算  : {result['physical_input_count']} / {result['fadd_count']}；重复前缀不扩大业务分母")
@@ -546,6 +643,20 @@ def print_report(result: dict, work: Path, *, show_perf: bool) -> None:
         print(f"e2e end        : cyc={result['e2e_end_cycle']} (本地p8最后业务写接受)")
         print(f"e2e delay      : {metric(result['e2e_delay'], 'cycles')}")
         print(f"e2e throughput : {metric(result['e2e_throughput'], 'cyc/input')} (e2e delay / input num)")
+        if result["e2e_throughput"] is not None:
+            print(f"per-alu e2e    : {metric(result['e2e_throughput'] * alu_n, 'alu*cyc/input')}")
+        if result["name"] == "Chunked" and result["e2e_delay"] is not None:
+            start=result["e2e_start_cycle"]
+            raw=result["phase_raw_first"]
+            scratch=result["phase_scratch_end"]
+            last_read_stage=result["phase_final_read_first"]
+            done=result["e2e_end_cycle"]
+            if scratch is not None:
+                phases={"启动":raw-start,"块内扫描":scratch-raw,"两遍间隔":last_read_stage-scratch,
+                        "逐块偏移与写回":done-last_read_stage}
+            else:
+                phases={"启动":raw-start,"顺序前缀与写回":done-raw}
+            print("分阶段        : " + "，".join(f"{k} {v}拍 ({v/result['e2e_delay']:.1%})" for k,v in phases.items()))
     print()
 
 
@@ -581,7 +692,7 @@ def write_bitmatch_txt(work: Path, info: dict, results: list[dict], expected: li
                                     error(e,s), error(got,s), ulp(e,s), ulp(got,s)]))
     report = "\n".join(rows) + "\n"
     (work / "bitmatch.txt").write_text(report, encoding="utf-8")
-    checker_report_path(Path(__file__).with_name("bitmatch.txt")).write_text(report, encoding="utf-8")
+    Path(__file__).with_name("bitmatch.txt").write_text(report, encoding="utf-8")
 
 
 def main() -> int:
@@ -592,7 +703,7 @@ def main() -> int:
     ap.add_argument("--c-model-root", type=Path, default=os.environ.get("U2CHIP_CMODEL_ROOT") or ROOT / "app" / "c_model")
     ap.add_argument("-simulator", "--simulator", choices=["iverilog", "verilator"], default="iverilog")
     ap.add_argument("-defineHW", dest="define_hw", action="append", default=[])
-    ap.add_argument("--distribution", choices=["regular", "random"], default="regular")
+    ap.add_argument("--distribution", choices=["regular", "random", "zero", "boundaries"], default="regular")
     ap.add_argument("--seed", type=int, default=20261102)
     ap.add_argument("--n", type=int, default=64)
     ap.add_argument("--reference", choices=["cmodel", "standard"], default="cmodel")
@@ -615,19 +726,19 @@ def main() -> int:
         write_hex(work / "run/in/udm_mb0_init.hex", a + [0] * (1024-len(a)))
         write_hex(work / "run/in/udm_mb1_init.hex", b + [0] * (1024-len(b)))
         info = {"case": CASE, "writeback_profile": WRITEBACK_PROFILE, "n": args.n,
-                "implementation_count": IMPLEMENTATION_COUNT,
+                "implementation_count": 1,
                 "distribution": args.distribution, "seed": args.seed, "c_model_root": str(model),
                 "model": "cbb_alul_ops_r0p4, RNE", "simulator": args.simulator, "define_hw": args.define_hw}
         (work / "inputs.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
         for name in (f"{CASE}.v", f"{CASE}.c", f"{CASE}_cmodel.c", f"{CASE}_check.py"):
-            shutil.copy2(Path(__file__).with_name(name), work / name)
+            if (Path(__file__).with_name(name)).is_file(): shutil.copy2(Path(__file__).with_name(name), work / name)
         try:
             expected, standard = reference(model, work, a, b, args.n)
             simulate(work, args.n, args.simulator, args.define_hw)
         except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
             report=f"root : {work}\nRESULT: FAIL before output comparison\n{error}\n"
             (work / "bitmatch.txt").write_text(report,encoding="utf-8")
-            checker_report_path(Path(__file__).with_name("bitmatch.txt")).write_text(report,encoding="utf-8")
+            Path(__file__).with_name("bitmatch.txt").write_text(report,encoding="utf-8")
             raise
     elif args.root or args.run_dir:
         work = (args.run_dir or Path(args.root)).resolve()
@@ -643,7 +754,12 @@ def main() -> int:
     target = expected if args.reference == "cmodel" else standard
     results = []
     for impl in implementation_layout(info):
-        result = check_function(work, impl, target, expected, standard, original)
+        if impl["name"]=="Chunked":
+            if read_hex(work/"run/out/ah07_parameters.txt")!=[len(original),0,1,1]:
+                raise ValueError("未装载本轮分块前缀镜像")
+            result=check_chunked(work,target,expected,standard,original)
+        else:
+            result = check_function(work, impl, target, expected, standard, original)
         result.update(compute_performance(work, impl, result))
         results.append(result)
     totals = {k: sum(r[k] for r in results)
@@ -653,7 +769,7 @@ def main() -> int:
     with redirect_stdout(report):
         print(f"{CASE}：同次运行，各实现分别检查")
         print(f"root           : {work}")
-        print(f"reference      : {args.reference}; 原C/cmodel逐项FADD/RNE")
+        print(f"reference      : {args.reference}; 各版本使用对应的 FADD/RNE 计算次序")
         for result in results:
             print_report(result, work, show_perf=not args.no_perf)
         print("=== SUMMARY ===")

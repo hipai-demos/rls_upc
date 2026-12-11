@@ -1,0 +1,25 @@
+logdir run/log/single/cw06_BFS/20261211-172256
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw06_BFS
+
+@ 2. compiling sw 
+cp ./app/cw06_BFS/cw06_BFS.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+./app/cw06_BFS/cw06_BFS_check.py
+
+run time: 2-sw compile: 0.3s  ; 3-hw compile: 0.2s  ; 4-run hw sim: 15.0s  ; 5-check result: 1.0s  total: 19.4s
+check result: PASS
+
+cw06_BFS  | 12        | PASS 6/6 | 327       | 32.25          | 27.25          | 64.5

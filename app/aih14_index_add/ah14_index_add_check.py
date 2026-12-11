@@ -3,6 +3,7 @@
 
 所有有效输出均参与 bitmatch；标准 C 单独给出误差，不以容差放宽 bitmatch。
 
+修订 2026-11-30，Codex：性能段输出本实现的 fp32 主精度。
 修订 2026-11-05：默认规模调整为16行×16列，同步参考、镜像与全量检查。
 修订 2026-11-05：模型默认目录迁至 app/c_model，保留参数和环境变量覆盖。
 修订 2026-11-02：接入 run_all.py，模型目录默认取环境配置或工作区 c_model。
@@ -14,11 +15,7 @@
 修订 2026-11-10：四核独立列连续流水，逐次核对旧值/FADD/更新，分开行内II和行间间隔。
 """
 from __future__ import annotations
-import prog_hex
-from release_bitmatch import checker_report_path
-from release_bitmatch import load_commits as beats
 
-import atexit
 import argparse
 from contextlib import redirect_stdout
 import io
@@ -31,27 +28,16 @@ from pathlib import Path
 import random
 import re
 import shutil
-import tempfile
 import struct
 import subprocess
 import sys
+import tempfile
 
-def _scratch(name):
-    base = Path(tempfile.mkdtemp(prefix="u2-"))
-    atexit.register(shutil.rmtree, base, True)
-    return base / str(name)
-
-def _release_or_repo_root() -> Path:
-    here = Path(__file__).resolve()
-    for p in (here.parent, *here.parents):
-        if (p / "run_all.py").is_file() and (p / "run").is_dir():
-            return p
-    return here.parents[2]
-
-ROOT = _release_or_repo_root()
+ROOT = next(p for p in Path(__file__).resolve().parents if (p / "run_all.py").is_file())
 SOURCES = ["alu_int.c", "alu_rtl_fp.c", "alu_ieee.c", "alu_sfu.c"]
 CASE = "ah14_index_add"
-WRITEBACK_PROFILE = "udm_column_pipeline_v3"
+WRITEBACK_PROFILE = "udm_two_heavy_direct_rows"
+LEGACY_PROFILE = "udm_column_pipeline_v3"
 ROWS = 16
 COLS = 16
 INPUTS = ROWS * COLS
@@ -67,7 +53,8 @@ def inspect_output(work: Path, specs: list[dict], targets: list[list[int]],
            for spec, target in zip(specs, targets)):
         raise ValueError("输出布局与独立参考项数不符")
     errors, counts = [], {}
-    route_words = prog_hex.words(work, "dsw", upt=0)[:14]
+    route_words = [int(x, 16) for x in (work / "run/in/dsw_iram_init.hex").read_text(
+        encoding="utf-8").split()][:14]
     route = 0
     if len(route_words) != 14:
         errors.append("DSW 静态路由镜像不足14字")
@@ -119,7 +106,8 @@ def inspect_output(work: Path, specs: list[dict], targets: list[list[int]],
                 errors.append(f"输出{k}写地址/数据[{i}]相位不符：{wa[i][0]}/{cycle}，要求数据偏移{phase}")
 
         # 初值来自本次真实输入镜像；按已接受的业务写事务覆盖，不使用 C 参考生成 actual。
-        image = prog_hex.words(work, "udm", upt=0, index=bank)
+        image = [int(x, 16) for x in (work / f"run/in/udm_mb{bank}_init.hex").read_text(
+            encoding="utf-8").split()]
         if len(image) != 1024:
             raise ValueError(f"输出{k}初始 bank 镜像应为1024字")
         last_cycles = [0] * len(image)
@@ -196,6 +184,12 @@ def inputs(n: int, distribution: str, seed: int) -> tuple[list[int],list[int]]:
     vals=[u32((i%17-8)*0.125) for i in range(INPUTS)] if distribution=="regular" else [u32(rng.uniform(-2,2)) for _ in range(INPUTS)]
     idx=[i%7 for i in range(ROWS)] if distribution=="regular" else [rng.randrange(ROWS) for _ in range(ROWS)]
     if distribution=="random":idx[1]=idx[0];idx[2]=idx[0]
+    if distribution=="same":
+        idx=[2]*ROWS
+    elif distribution=="order":
+        idx=[3,0,3]+[2]*(ROWS-3)
+        initial[3*COLS]=u32(2**25)
+        vals[0],vals[2*COLS]=u32(1.0),u32(-(2**25))
     return initial+vals,idx
 
 def reference(model: Path, work: Path, a: list[int], b: list[int], n: int) -> tuple[list[int],list[int]]:
@@ -267,14 +261,42 @@ def simulate(work: Path, n: int, simulator: str, define_hw: list[str]) -> None:
         '`include "./hw/test/u2chip/u2chip_configure.v"\n'
         '`include "./hw/test/u2chip/u2chip_common.v"\n'
         '`include "./sw/design/uasm/UASM_lib.v"\n'
-        f'`include "./app/aihot/{CASE}/{CASE}.v"\n'
+        f'`include "./app/aihot_fp32/{CASE}/{CASE}.v"\n'
         'endmodule\n', encoding="utf-8")
     binary = work / "uasm.vvp"
     command(["/usr/bin/iverilog", "-g2012", "-I", str(ROOT), f"-DAIHOT_N={n}",
              "-DAIHOT_EXTERNAL_INPUTS",
              "-s", "UASM_run", "-o", str(binary), str(wrapper)], work, work / "assemble-build.log")
     command(["/usr/bin/vvp", str(binary)], work, work / "assemble.log")
-    command(sim_command, work, work / "simulation.log")
+    if "WAVE_VCD_DISABLE" in args.define_hw:
+        with tempfile.TemporaryDirectory(prefix="codex_ah14_") as tmp:
+            sim=Path(tmp)
+            (sim/"run").mkdir()
+            (sim/"run/in").symlink_to(in_dir,target_is_directory=True)
+            (sim/"run/out").mkdir()
+            command(sim_command,sim,work/"simulation.log")
+            names=[*(f"dsw_di{i}.log" for i in (*range(16),20,21,22)),
+                   "dsw_do26.log","dsw_do48.log","dsw_do49.log","dsw_inst.log","uctl_inst.log"]
+            for name in names:
+                shutil.copy2(sim/"run/out"/name,work/"run/out"/name)
+    else:
+        command(sim_command, work, work / "simulation.log")
+
+
+def beats(path: Path) -> list[tuple[int, int]]:
+    result = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        parts = line.split()
+        if not parts or parts[0].startswith("#"):
+            continue
+        if len(parts) != 4:
+            raise ValueError(f"无效输出行：{line}")
+        cycle, valid, data, ready = parts
+        if valid == "1":
+            if ready != "1":
+                raise ValueError("本用例验收需要连续就绪，出现反压")
+            result.append((int(cycle), int(data, 16)))
+    return result
 
 
 def public_run(model: Path) -> tuple[Path, dict, list[int], list[int]]:
@@ -283,7 +305,7 @@ def public_run(model: Path) -> tuple[Path, dict, list[int], list[int]]:
     if not (public_root / "run/in").is_dir() or not (public_root / "run/out").is_dir():
         public_root = ROOT
     parameters = read_hex(public_root / "run/out/ah14_parameters.txt")
-    if len(parameters) != 5 or not (parameters[0] == ROWS) or parameters[1:] != [0,1,2,3]:
+    if parameters != [ROWS,0,1,2,1]:
         raise ValueError(f"ah14 本次装配参数不符：{parameters}")
     n = parameters[0]
     log = Path(os.environ.get("PUT_CASE_LOG") or public_root / "run/out/run_sim.log").resolve()
@@ -295,7 +317,7 @@ def public_run(model: Path) -> tuple[Path, dict, list[int], list[int]]:
         raise ValueError("本次模型未正常启动/结束或输入装载出错")
 
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-    work = _scratch(stamp)
+    work = ROOT / "run/compiler-ai/aihot" / CASE / stamp
     work.mkdir(parents=True, exist_ok=False)
     for relative in ("run/in", "run/out"):
         shutil.copytree(public_root / relative, work / relative,
@@ -303,18 +325,15 @@ def public_run(model: Path) -> tuple[Path, dict, list[int], list[int]]:
     shutil.copy2(log, work / "simulation.log")
     case_dir = Path(__file__).resolve().parent
     for name in (f"{CASE}.v", f"{CASE}.c", f"{CASE}_cmodel.c", f"{CASE}_check.py"):
-        src = case_dir / name
-        if src.is_file():
-            shutil.copy2(src, work / name)
+        if (case_dir / name).is_file(): shutil.copy2(case_dir / name, work / name)
     images = {}
-    for index in [0,1,2,3]:
-        images[index] = prog_hex.words(work, "udm", upt=0, index=index)
+    for index in [0,1,2]:
+        images[index] = read_hex(work / f"run/in/udm_mb{index}_init.hex")
         if len(images[index]) != 1024:
             raise ValueError(f"本次 UDM bank{index} 镜像长度应为 1024")
     a, b = images[1][:INPUTS] + images[2][:INPUTS], images[0][:ROWS]
-    if (any(i >= ROWS for i in b) or images[0][64:64+ROWS] != [0x800 + i * COLS for i in range(ROWS)]
-            or images[3][:ROWS] != [0x0c001000 + i * COLS for i in range(ROWS)]):
-        raise ValueError("Index Add 的索引或地址表不符")
+    if any(i >= ROWS for i in b):
+        raise ValueError("Index Add 的索引超出目标行范围")
     write_hex(work / "run/in/a.hex", a)
     write_hex(work / "run/in/b.hex", b)
     info = {"case": CASE, "writeback_profile": WRITEBACK_PROFILE, "n": n, "entry": "public",
@@ -329,7 +348,7 @@ def public_run(model: Path) -> tuple[Path, dict, list[int], list[int]]:
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
         report = f"Run: {work}\nRESULT: FAIL before output comparison\n{error}\n"
         (work / "bitmatch.txt").write_text(report, encoding="utf-8")
-        checker_report_path(Path(__file__).with_name("bitmatch.txt")).write_text(report, encoding="utf-8")
+        Path(__file__).with_name("bitmatch.txt").write_text(report, encoding="utf-8")
         raise
     print(f"case artifacts : {work}")
     return work, info, expected, standard
@@ -395,6 +414,102 @@ def check_flow(work: Path) -> dict:
             "counts":{str(di):len(x) for di,x in streams.items()}}
 
 
+def check_direct(work: Path, target: list[int], rows: list[int]) -> tuple[dict,dict]:
+    """检查实际 DSW 写对并从初值重放，保持每地址独立的最新值。"""
+    def read_signal(name):
+        return beats(work/"run/out"/f"dsw_{name}.log")
+
+    errors=[]
+    flat_addresses=[0x800+row*COLS+j for row in rows for j in range(COLS)]
+    initial=read_hex(work/"run/in/udm_mb1_init.hex")
+    values=read_hex(work/"run/in/udm_mb2_init.hex")[:INPUTS]
+    requests=read_signal("di0")
+    idx_requests=read_signal("do26")
+    old_requests=read_signal("di1")
+    val_requests=read_signal("di2")
+    writes=read_signal("do48")
+    write_data=read_signal("do49")
+    exact={
+        "索引地址": (idx_requests, [0x400+i for i in range(ROWS)]),
+        "原矩阵读址": (old_requests, flat_addresses),
+        "增量读址": (val_requests, [0x1000+i for i in range(INPUTS)]),
+        "写地址": (writes, flat_addresses),
+        "FADD 写数据": (write_data, read_hex(work/"run/out/update_ref.hex")),
+    }
+    for label,(stream,expected) in exact.items():
+        if [v for _,v in stream]!=expected:
+            errors.append(f"{label}的完整数量、顺序或数据不符")
+    for label,di,addrs,expected in (
+        ("索引",20,idx_requests,rows),
+        ("旧值",21,old_requests,read_hex(work/"run/out/old_ref.hex")),
+        ("增量",22,val_requests,values),
+    ):
+        if read_signal(f"di{di}") != [(t+2,v) for (t,_),v in zip(addrs,expected)]:
+            errors.append(f"{label}的实际读回数量、相位或数据不符")
+    if sorted(idx_requests+writes)!=requests or read_signal("di3")!=write_data:
+        errors.append("DSW 分时路由与实际发送和接收不一致")
+    route=0
+    route_image=read_hex(work/"run/in/dsw_iram_init.hex")
+    for line in (work/"run/out/dsw_inst.log").read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        _,pc,encoded=line.split()
+        pc,word=int(pc),int(encoded,16)
+        if pc>=len(route_image) or route_image[pc]!=word:
+            errors.append("实际 DSW 指令与装配镜像不符")
+            break
+        dest=(word>>32)&31
+        if not word>>63 and ((word>>37)&31)==0 and 16<=dest<=29:
+            shift=(dest-16)*32
+            route=(route & ~(0xffffffff<<shift)) | ((word & 0xffffffff)<<shift)
+            if any((route>>(6*(24+3*port)))&63 for port in range(16) if port!=8):
+                errors.append("DSW 启用了额外的 UDM 写地址端口")
+                break
+    if set(t for t,_ in old_requests) & set(t for t,_ in writes):
+        errors.append("同一拍同时请求读写 MB1")
+    unexpected=[di for di in range(4,16) if read_signal(f"di{di}")]
+    if unexpected:
+        errors.append(f"未启用的核存在发送事务 {unexpected}")
+    paired=len(writes)==len(write_data) and all(a[0]==b[0] for a,b in zip(writes,write_data))
+    if not paired:
+        errors.append("真实写地址和写数据发生错拍")
+    updated=initial.copy()
+    last_by_address={}
+    for (t,address),(_,value) in zip(writes,write_data):
+        if 0x800<=address<0x800+INPUTS:
+            updated[address-0x800]=value
+            last_by_address[address]=t+1
+    if len(updated)!=1024 or updated[:INPUTS]!=target or updated[INPUTS:]!=initial[INPUTS:]:
+        errors.append("重放实际写对所得 MB1 终态或保护区不符")
+    hazard_gaps=[]
+    previous={}
+    for (read_time,address),(write_time,_) in zip(old_requests,writes):
+        if address in previous:
+            hazard_gaps.append(read_time-previous[address])
+        previous[address]=write_time+1
+    if any(gap<=0 for gap in hazard_gaps):
+        errors.append("有同地址读未晚于前一次提交")
+    phase_ii,row_intervals={},{}
+    for name,stream in (("val读取",val_requests),("out读取",old_requests),("写地址",writes),("写数据",write_data)):
+        heads=stream[::COLS]
+        row_intervals[name]=sorted({b[0]-a[0] for a,b in zip(heads,heads[1:])})
+        gaps={b[0]-a[0] for i,(a,b) in enumerate(zip(stream,stream[1:]),1) if i%COLS}
+        phase_ii[name]=sorted(gaps)
+    t_w=[t+1 for t,_ in write_data]
+    count=len(writes)
+    first,last=(t_w[0],t_w[-1]) if t_w else (None,None)
+    flow={"errors":errors,"phase_ii":phase_ii,"row_intervals":row_intervals,
+          "read_after_write_min_gap":min(hazard_gaps) if hazard_gaps else None}
+    wb={"pass":not errors,"writeback_verified":not errors,"errors":errors,
+        "counts":{"output0/write_address":count,"output0/write_data":len(write_data)},
+        "write_last_cycle":last,"write_data_first_cycle":first,"write_data_last_cycle":last,
+        "mean_cycles_per_write_output":(last-first)/(len(t_w)-1) if len(t_w)>1 else None,
+        "missing_beats":max(0,INPUTS-min(count,len(write_data))),
+        "extra_beats":max(0,max(count,len(write_data))-INPUTS),
+        "write_stream":[(last_by_address.get(0x800+i,0),v) for i,v in enumerate(updated[:INPUTS])]}
+    return wb,flow
+
+
 def print_report(result: dict, work: Path, mismatches: list[tuple[int, str, str]],
                  *, show_perf: bool = True) -> None:
     print(f"{CASE}：FP32 16x16 IndexAdd（Heavy / UPT0）")
@@ -411,7 +526,8 @@ def print_report(result: dict, work: Path, mismatches: list[tuple[int, str, str]
     reference_name = "cmodel.hex" if result["reference"] == "cmodel" else "standard.hex"
     print(f"=== {result['reference']} vs UPU (Heavy / UPT0) ===")
     print(f"ref : {work / 'run/out' / reference_name} ({result['expected']} words)")
-    print(f"log : {work / 'run/out/dsw_di7.log'} ({result['actual']} reconstructed final output words)")
+    data_log = "dsw_do49.log" if result["alu_count"]==2 else "dsw_di7.log"
+    print(f"log : {work / 'run/out' / data_log} ({result['actual']} reconstructed final output words)")
     print(f"compare_len : {min(result['expected'], result['actual'])}")
     print(f"bit_match   : {result['bit_match']}")
     print(f"bit_mismatch: {result['mismatches']}")
@@ -427,20 +543,26 @@ def print_report(result: dict, work: Path, mismatches: list[tuple[int, str, str]
     print()
     if show_perf:
         print("=== PERFORMANCE (Heavy / UPT0) ===")
-        print("upu count      : 4")
+        print("dtype          : fp32")
+        alu_count=result["alu_count"]
+        print(f"alu count      : {alu_count} ({alu_count} Heavy + 0 Medm; {alu_count} UPU cores)")
         print(f"input num      : {result['expected']}")
         net = result["mean_cycles_per_output"]
         print(f"net throughput : {net:.4g} cyc/result (write-data DI)" if net is not None
               else "net throughput : N/A (need >=2 vld beats)")
+        print(f"per-alu ii     : {net * alu_count:.4g} alu*cyc/result" if net is not None
+              else "per-alu ii     : N/A")
         start, end = result["e2e_start_cycle"], result["e2e_end_cycle"]
         print(f"e2e start      : cyc={start} (uctl first inst after reset)" if start is not None
               else "e2e start      : N/A")
-        print(f"e2e end        : cyc={end} (last vld beat cyc={result['last_output']} 写源DI接受；UDM写接受晚1拍)"
+        print(f"e2e end        : cyc={end} (末笔 UDM 写对接受)"
               if end is not None else "e2e end        : N/A")
         delay, throughput = result["e2e_delay"], result["e2e_throughput"]
         print(f"e2e delay      : {delay} cycles" if delay is not None else "e2e delay      : N/A")
         print(f"e2e throughput : {throughput:.4g} cyc/input (e2e_delay / input_num)"
               if throughput is not None else "e2e throughput : N/A")
+        if throughput is not None:
+            print(f"per-alu e2e    : {throughput * alu_count:.4g} alu*cyc/input")
         print()
     print("=== SUMMARY ===")
     print(f"bit_match     : {result['bit_match']}")
@@ -488,7 +610,7 @@ def write_bitmatch_txt(work: Path, info: dict, result: dict, expected: list[int]
         rows.append("\t".join(fields))
     report_text="\n".join(rows)+"\n"
     (work/"bitmatch.txt").write_text(report_text,encoding="utf-8")
-    checker_report_path(Path(__file__).with_name("bitmatch.txt")).write_text(report_text,encoding="utf-8")
+    Path(__file__).with_name("bitmatch.txt").write_text(report_text,encoding="utf-8")
 
 
 def main() -> int:
@@ -504,7 +626,7 @@ def main() -> int:
                     default="iverilog", help="仿真后端，与 L1 默认一致")
     ap.add_argument("-defineHW", dest="define_hw", action="append", default=[],
                     help="硬件宏，可重复；WAVE_VCD_DISABLE 显式选择无波形镜像")
-    ap.add_argument("--distribution", choices=["regular", "random"], default="regular",
+    ap.add_argument("--distribution", choices=["regular", "random", "same", "order"], default="regular",
                     help="输入分布")
     ap.add_argument("--seed", type=int, default=20261102, help="随机输入种子")
     ap.add_argument("--n", type=int, default=ROWS, help="固定16次行更新，每行16维")
@@ -519,19 +641,16 @@ def main() -> int:
         if args.n!=ROWS:
             ap.error("本轮固定n=16,d=16,out_rows=16")
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-        work = (args.run_dir or _scratch(stamp)).resolve()
+        work = (args.run_dir or ROOT / "run/compiler-ai/aihot" / CASE / stamp).resolve()
         work.mkdir(parents=True, exist_ok=False)
         (work / "run/in").mkdir(parents=True)
         (work / "run/out").mkdir(parents=True)
         a, b = inputs(args.n, args.distribution, args.seed)
         write_hex(work / "run/in/a.hex", a)
         write_hex(work / "run/in/b.hex", b)
-        ctrl=b+[0]*(64-ROWS)+[0x800+i*COLS for i in range(ROWS)]+[0]*(1024-64-ROWS)
-        prog_hex.put(work, "udm", ctrl, upt=0)
-        prog_hex.put(work, "udm", a[:INPUTS]+[0]*(1024-INPUTS), upt=0, index=1)
-        prog_hex.put(work, "udm", a[INPUTS:]+[0]*(1024-INPUTS), upt=0, index=2)
-        ptr=[0x0c001000+i*COLS for i in range(ROWS)]+[0]*(1024-ROWS)
-        prog_hex.put(work, "udm", ptr, upt=0, index=3)
+        write_hex(work/"run/in/udm_mb0_init.hex",b+[0]*(1024-ROWS))
+        write_hex(work/"run/in/udm_mb1_init.hex",a[:INPUTS]+[0x7fc00001]*(1024-INPUTS))
+        write_hex(work/"run/in/udm_mb2_init.hex",a[INPUTS:]+[0]*(1024-INPUTS))
         info = {"case": CASE, "writeback_profile": WRITEBACK_PROFILE, "n": args.n,
                 "distribution": args.distribution, "seed": args.seed, "rows":ROWS,"dim":COLS,
                 "a_layout":"initial_out[256],values[256]",
@@ -547,7 +666,7 @@ def main() -> int:
             report_text=("Run: "+str(work)+"\nRESULT: FAIL before output comparison\n"+
                          str(error)+"\n"+json.dumps(info,indent=2,ensure_ascii=False)+"\n")
             (work/"bitmatch.txt").write_text(report_text,encoding="utf-8")
-            checker_report_path(Path(__file__).with_name("bitmatch.txt")).write_text(report_text,encoding="utf-8")
+            Path(__file__).with_name("bitmatch.txt").write_text(report_text,encoding="utf-8")
             raise
     elif args.root or args.run_dir:
         work = (args.run_dir or (Path(args.root) if args.root else ROOT)).resolve()
@@ -559,19 +678,28 @@ def main() -> int:
         print("重放该目录保存的本次输入和参考，不代表重新验证当前源码。")
     else:
         work, info, expected, standard = public_run(model)
-    if info.get("writeback_profile") != WRITEBACK_PROFILE:
+    profile=info.get("writeback_profile")
+    if profile not in (WRITEBACK_PROFILE,LEGACY_PROFILE):
         raise ValueError("旧运行的输出/计时口径不同，请使用原归档检查器；当前入口仅检查业务写回")
     target = expected if args.reference == "cmodel" else standard
     update_indices = read_hex(work / "run/in/b.hex")
     if len(update_indices) != ROWS or any(i >= ROWS for i in update_indices):
         raise ValueError("本次 index_add 索引不符")
-    spec = {"count": INPUTS, "bank": 1, "port": 3, "address_di": 6, "data_di": 7,
-            "addresses": [0x800 + update_indices[i // COLS] * COLS + i % COLS for i in range(INPUTS)],
-            "check_values": False, "final_image": True}
-    wb = inspect_output(work, [spec], [target], beats, extra_routes=((29, 2), (5, 21)))
-    flow=check_flow(work)
-    wb["errors"].extend(flow["errors"])
-    wb["pass"]=wb["writeback_verified"]=not wb["errors"]
+    if profile==WRITEBACK_PROFILE:
+        if read_hex(work/"run/out/ah14_parameters.txt")!=[ROWS,0,1,2,1]:
+            raise ValueError("未装载两颗 Heavy 的直算版本")
+        wb,flow=check_direct(work,target,update_indices)
+        if expected!=standard:
+            wb["errors"].append("独立标准 C 与保序 FADD 参考的终态不一致")
+            wb["pass"]=wb["writeback_verified"]=False
+    else:
+        spec = {"count": INPUTS, "bank": 1, "port": 3, "address_di": 6, "data_di": 7,
+                "addresses": [0x800 + update_indices[i // COLS] * COLS + i % COLS for i in range(INPUTS)],
+                "check_values": False, "final_image": True}
+        wb = inspect_output(work, [spec], [target], beats, extra_routes=((29, 2), (5, 21)))
+        flow=check_flow(work)
+        wb["errors"].extend(flow["errors"])
+        wb["pass"]=wb["writeback_verified"]=not wb["errors"]
     actual = wb["write_stream"]
     mismatches = [(i, f"{e:08x}", f"{v:08x}")
                   for i, (e, (_, v)) in enumerate(zip(target, actual)) if e != v]
@@ -580,8 +708,11 @@ def main() -> int:
     start = next((int(line.split()[0]) for line in uctl_log.read_text(encoding="utf-8").splitlines()
                   if line.strip() and not line.lstrip().startswith("#")), None) if uctl_log.is_file() else None
     end = wb["write_last_cycle"] if wb["pass"] and not mismatches and len(actual) == len(target) else None
+    if end is not None and profile==LEGACY_PROFILE:
+        end+=1
     delay = end - start if start is not None and end is not None else None
-    result = {"case": CASE, "writeback_profile": WRITEBACK_PROFILE, "reference": args.reference, "expected": len(target),
+    result = {"case": CASE, "writeback_profile": profile, "alu_count": 2 if profile==WRITEBACK_PROFILE else 4,
+              "reference": args.reference, "expected": len(target),
               "flow":flow,
               "actual": len(actual), "mismatches": len(mismatches),
               "bit_match": min(len(target), len(actual)) - len(mismatches),

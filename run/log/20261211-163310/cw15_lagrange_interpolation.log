@@ -1,0 +1,25 @@
+logdir run/log/single/cw15_lagrange_interpolation/20261211-172349
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw15_lagrange_interpolation
+
+@ 2. compiling sw 
+cp ./app/cw15_lagrange_interpolation/cw15_lagrange_interpolation.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+./app/cw15_lagrange_interpolation/cw15_lagrange_interpolation_check.py
+
+run time: 2-sw compile: 0.3s  ; 3-hw compile: 0.3s  ; 4-run hw sim: 19.3s  ; 5-check result: 0.7s  total: 24.0s
+check result: PASS
+
+cw15_lagrange_interpolation | 12        | PASS 10/10 | 191       | 5              | 15.92          | 15

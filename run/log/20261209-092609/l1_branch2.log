@@ -24,7 +24,7 @@ archive dsw logs x182; checker reads those same bytes
 @ 5. checking result 
 cp ./app/l1_branch2/ref_out.hex ./run/out/ref_out.hex
 ./app/l1_branch2/l1_branch2_check.py
-C reference    : <rls_upc>/app/l1_branch2/l1_branch2.c (本次原始输入，直接调用原C)
+C reference    : /home/daxiang/project/gitlab/rls_upc_20261209/app/l1_branch2/l1_branch2.c (本次原始输入，直接调用原C)
 === Heavy / UPT0 ===
 比较范围：32项独立C有效输出及返回Q；全部逐输入更新、范围、配对、接受另查
 bit_match     : 33
@@ -44,7 +44,7 @@ net throughput : 1 cyc/update
 per-alu ii     : 3 alu*cyc/update
 Q=32; UCTL WS_SIMEND=4307; 可见静默=4238拍
 
-C reference    : <rls_upc>/app/l1_branch2/l1_branch2.c (本次原始输入，直接调用原C)
+C reference    : /home/daxiang/project/gitlab/rls_upc_20261209/app/l1_branch2/l1_branch2.c (本次原始输入，直接调用原C)
 === Medm / UPT1 ===
 比较范围：32项独立C有效输出及返回Q；全部逐输入更新、范围、配对、接受另查
 bit_match     : 33
@@ -68,7 +68,7 @@ Q=32; UCTL WS_SIMEND=4307; 可见静默=4238拍
 bit_match     : 66
 bit_mismatch  : 0
 RESULT: PASS
-case artifacts : <rls_upc>/run/compiler-ai/l1/l1_branch2/20261209-092639-995805
+case artifacts : /home/daxiang/project/gitlab/rls_upc_20261209/run/compiler-ai/l1/l1_branch2/20261209-092639-995805
 
 run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 21.5s  ; 5-check result: 0.9s  total: 22.5s
 check result: PASS

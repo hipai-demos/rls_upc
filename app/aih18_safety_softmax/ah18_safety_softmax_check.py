@@ -467,9 +467,13 @@ def report(result):
         rows.extend([f"{side}           : C={s['alu']} input={s['batch_items']} T={s['T']} "
                      f"ALU_II={s['alu_ii']} steady={s['steady_alu_ii']} max_abs_err={a:.9g} ULP={u}"])
     s=result["sides"]["UPT0"]
-    rows += [f"alu count      : {s['alu']} (UPT0)",f"input num      : {s['batch_items']}",
-             f"per-alu ii     : {s['alu_ii']} alu*cyc/input",f"e2e delay      : {s['T']} cycles",
-             f"e2e throughput : {s['T']/s['batch_items'] if s['T'] is not None else 'N/A'} cyc/input",
+    tp=s['T']/s['batch_items'] if s['T'] is not None else None
+    rows += ["=== PERFORMANCE (UPT0) ===","dtype          : fp32","core           : Heavy/UPT0",
+             f"alu count      : {s['alu']} (UPT0)",f"input num      : {s['batch_items']}",
+             f"net throughput : {tp:.6g} cyc/input" if tp is not None else "net throughput : N/A",
+             f"per-alu ii     : {s['alu_ii']:.6g} alu*cyc/input" if s['alu_ii'] is not None else "per-alu ii     : N/A",
+             f"e2e delay      : {s['T']} cycles",
+             f"e2e throughput : {tp:.6g} cyc/input" if tp is not None else "e2e throughput : N/A",
              *result["errors"],"RESULT        : "+("PASS" if result["passed"] else "FAIL")]
     return "\n".join(rows)+"\n"
 

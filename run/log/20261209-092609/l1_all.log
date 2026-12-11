@@ -24,40 +24,40 @@ archive dsw logs x182; checker reads those same bytes
 @ 5. checking result 
 cp ./app/l1_all/ref_out.hex ./run/out/ref_out.hex
 ./app/l1_all/l1_all_check.py
-release: no .v in this package, skip stub gate (<rls_upc>/app/l1/0_all/l1_all.v)
+release: no .v in this package, skip stub gate (/home/daxiang/project/gitlab/rls_upc_20261209/app/l1/0_all/l1_all.v)
 l1_all A-grade bitmatch check
 Coverage: K1 (both channels), K2, K7
 === K1 ch0 / K2 / K7 ===
 expect C : [324468736, 324468737, 324468738, 324468739, 324468740, 324468741, 324468742, 324468743, 324468744, 324468745, 324468746, 324468747, 324468748, 324468749, 324468750, 324468751, 1048867, 1114403, 1179939, 1245475, 1311011, 1376547, 1442083, 1507619, 1573155, 1638691, 1704227, 1769763, 1835299, 1900835, 1966371, 2031907, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377, 610, 987, 1597, 2584, 4181, 6765, 10946, 17711, 28657, 46368, 75025, 121393, 196418, 317811, 514229, 832040, 1346269, 2178309, 3524578, 5702887] (64 words)
-log      : <rls_upc>/run/out/dsw_do28.log (64 vld=1 beats)
+log      : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/dsw_do28.log (64 vld=1 beats)
 bit_match    : 64
 bit_mismatch : 0
 subcheck: PASS
 
 === K1 ch1 ===
 expect C : [861339648, 861339649, 861339650, 861339651, 861339652, 861339653, 861339654, 861339655, 861339656, 861339657, 861339658, 861339659, 861339660, 861339661, 861339662, 861339663] (16 words)
-log      : <rls_upc>/run/out/dsw_di9.log (16 vld=1 beats)
+log      : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/dsw_di9.log (16 vld=1 beats)
 bit_match    : 16
 bit_mismatch : 0
 subcheck: PASS
 
 === K1 ch0 / K2 read addresses ===
 expect C : [67109888, 67109889, 67109890, 67109891, 67109892, 67109893, 67109894, 67109895, 67109896, 67109897, 67109898, 67109899, 67109900, 67109901, 67109902, 67109903, 67109904, 67109905, 67109906, 67109907, 67109908, 67109909, 67109910, 67109911, 67109912, 67109913, 67109914, 67109915, 67109916, 67109917, 67109918, 67109919] (32 words)
-log      : <rls_upc>/run/out/dsw_do26.log (32 vld=1 beats)
+log      : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/dsw_do26.log (32 vld=1 beats)
 bit_match    : 32
 bit_mismatch : 0
 subcheck: PASS
 
 === K1 ch0 write addresses ===
 expect C : [67110912, 67110913, 67110914, 67110915, 67110916, 67110917, 67110918, 67110919, 67110920, 67110921, 67110922, 67110923, 67110924, 67110925, 67110926, 67110927] (16 words)
-log      : <rls_upc>/run/out/dsw_do27.log (16 vld=1 beats)
+log      : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/dsw_do27.log (16 vld=1 beats)
 bit_match    : 16
 bit_mismatch : 0
 subcheck: PASS
 
 === K1 ch1 write addresses ===
 expect C : [67117056, 67117057, 67117058, 67117059, 67117060, 67117061, 67117062, 67117063, 67117064, 67117065, 67117066, 67117067, 67117068, 67117069, 67117070, 67117071] (16 words)
-log      : <rls_upc>/run/out/dsw_di10.log (16 vld=1 beats)
+log      : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/dsw_di10.log (16 vld=1 beats)
 bit_match    : 16
 bit_mismatch : 0
 subcheck: PASS
@@ -71,7 +71,7 @@ address_checks: 3/3
 RESULT        : PASS
 === PERFORMANCE (K1 ch0 / K2 / K7) ===
 alu count      : 4 (4 Heavy + 0 Medm; 4 UPU cores)
-log            : <rls_upc>/run/out/dsw_do28.log (64 events)
+log            : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/dsw_do28.log (64 events)
 input num      : 64
 net throughput : 4.27 cyc/result
 per-alu ii     : 17.08 alu*cyc/result
@@ -82,7 +82,7 @@ e2e throughput : 4.562 cyc/input
 
 === PERFORMANCE (K1 ch1) ===
 alu count      : 4 (0 Heavy + 2 Medm; 2 UPU cores)
-log            : <rls_upc>/run/out/dsw_di9.log (16 events)
+log            : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/dsw_di9.log (16 events)
 input num      : 16
 net throughput : 1 cyc/result
 per-alu ii     : 4 alu*cyc/result

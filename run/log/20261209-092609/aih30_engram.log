@@ -27,7 +27,7 @@ cp ./app/aih30_engram/ref_out.hex ./run/out/ref_out.hex
 ./app/aih30_engram/ah30_engram_check.py
 =================================== 
 case: aih30_engram
-root: <rls_upc>
+root: /home/daxiang/project/gitlab/rls_upc_20261209
 result: dsw_di1.log vs ref_out.hex: 3/3 matched, 3 observed
 === SUMMARY ===
 input num      : 3
@@ -41,7 +41,7 @@ RESULT        : PASS
 =================================== 
 === PERFORMANCE (result) ===
 alu count      : 1 (1 Heavy + 0 Medm; 1 UPU cores)
-log            : <rls_upc>/run/out/dsw_di1.log (3 events)
+log            : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/dsw_di1.log (3 events)
 input num      : 3
 net throughput : 56 cyc/result
 per-alu ii     : 56 alu*cyc/result

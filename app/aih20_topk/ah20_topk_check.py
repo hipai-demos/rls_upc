@@ -4,6 +4,9 @@
 所有最终业务输出均参与 bitmatch；标准 C 单独给出误差，不以容差放宽 bitmatch。
 
 修订 2026-11-30，Codex：性能段输出本实现的 fp32 主精度。
+修订 2026-12-10：核对短行单块以及比较描述表裁剪，保留原形状运行重放。
+修订 2026-12-10：核内稳定选择，逐拍核对分时地址路由、直读和实际写口。
+修订 2026-12-10：锦标赛树，逐核核对错拍读写、真实 MRD 和保留端口。
 修订 2026-11-05：默认16行x16列，保留完整参考及缺失/额外项检查。
 修订 2026-11-05：模型默认目录迁至 app/c_model，保留参数和环境变量覆盖。
 修订 2026-11-02：接入 run_all.py，模型目录默认取环境配置或工作区 c_model。
@@ -22,10 +25,6 @@ import importlib.util
 import json
 import os
 from pathlib import Path
-try:
-    from release_bitmatch import checker_report_path
-except ImportError:
-    checker_report_path = lambda p: p
 import random
 import re
 import shutil
@@ -36,8 +35,18 @@ import tempfile
 
 ROOT = next(p for p in Path(__file__).resolve().parents if (p / "run_all.py").is_file())
 CASE = "ah20_topk"
-PROFILE = "udm_topk_network_v1"
+PROFILE = "heavy_local_stable_tournament"
+SELECTION_PROFILE = "heavy_local_stable_selection"
+NETWORK_PROFILE = "udm_topk_odd_even_v2"
+LEGACY_PROFILE = "udm_topk_network_v1"
+OUTPUT_SENTINEL = 0x7fc00001
 SOURCES = ["alu_int.c", "alu_rtl_fp.c", "alu_ieee.c", "alu_sfu.c"]
+TRACE_FILES = ({f"dsw_di{i}.log" for i in range(38)}
+               | {"dsw_do26.log", "dsw_do48.log", "dsw_do49.log",
+                  "upu0_inst.log", "uctl_inst.log", "dsw_inst.log"})
+MODEL_DO_PORTS = (0, 1, 4, 6, 26, 27, 28, 32, 38, 48, 49, 52, 55, 58)
+TOURNAMENT_TRACE_FILES = (TRACE_FILES | {f"dsw_do{i}.log" for i in MODEL_DO_PORTS}
+                          | {f"upu{i}_inst.log" for i in range(4)})
 
 
 def u32(x):
@@ -142,17 +151,15 @@ def simulate(work, rows, cols, k, simulator, defines):
         '`include "./hw/test/u2chip/u2chip_configure.v"\n'
         '`include "./hw/test/u2chip/u2chip_common.v"\n'
         '`include "./sw/design/uasm/UASM_lib.v"\n'
-        '`include "./app/aihot_fp32/ah20_topk/ah20_topk.v"\n'
+        '`include "./app/aih20_topk/ah20_topk.v"\n'
         'endmodule\n', encoding="utf-8")
     command(["/usr/bin/iverilog", "-g2012", "-I", str(work / "src"), "-I", str(ROOT),
              "-DAIHOT_EXTERNAL_INPUTS", f"-DAH20_ROWS={rows}", f"-DAH20_COLS={cols}",
              f"-DAH20_K={k}", "-s", "UASM_run", "-o", str(work / "uasm.vvp"),
              str(wrapper)], work, work / "assemble-build.log")
     command(["/usr/bin/vvp", str(work / "uasm.vvp")], work, work / "assemble.log")
-    keep_di = set(range(16)) | set(range(22, 30))
-    keep_do = {32, 48, 49}
-    keep_inst = {f"upu{i}_inst.log" for i in range(8)} | {"uctl_inst.log"}
-    keep_names = keep_inst | {f"dsw_di{i}.log" for i in keep_di} | {f"dsw_do{i}.log" for i in keep_do}
+    keep_inst = {"uctl_inst.log", "dsw_inst.log"} | {f"upu{i}_inst.log" for i in range(8)}
+    keep_names = TOURNAMENT_TRACE_FILES
     if "WAVE_VCD_DISABLE" in defines:
         with tempfile.TemporaryDirectory(prefix="codex_ah20_network_", dir="/tmp") as tmp:
             sim = Path(tmp)
@@ -174,7 +181,7 @@ def simulate(work, rows, cols, k, simulator, defines):
             finally:
                 for path in out.iterdir():
                     if path.name in keep_names and path.is_file() and not path.is_symlink():
-                        if (path).is_file(): shutil.copy2(path, work / "run/out" / path.name)
+                        shutil.copy2(path, work / "run/out" / path.name)
     else:
         command(sim_argv, work, work / "simulation.log")
     identity = {"simulator": simulator, "simulator_path": str(binary),
@@ -205,10 +212,176 @@ def stream(path):
     return result
 
 
+def check_local(work, info, expected, standard, reference_name):
+    rows, cols, k = (info[key] for key in ("rows", "cols", "k"))
+    shape_check(rows, cols, k)
+    n = rows * cols
+    tournament = info["writeback_profile"] == PROFILE
+    workers = min(rows, 4) if tournament else 1
+    params = read_hex(work / "run/out/ah20_parameters.txt")
+    if len(params) != 11 or params[:7] != [rows, cols, k, workers, 0, 0, int(tournament)]:
+        raise ValueError(f"本地 TopK 镜像的形状或核数不符：{params}")
+    errors = []
+    if (any(not 0 < words <= 1024 for words in (params[7], params[8]))
+            or not 0 < params[10] <= (511 if tournament else 1024)
+            or (not 0 < params[9] <= 511 if tournament else params[9] != 0)):
+        errors.append("Heavy、DSW 或 UCTL 的有效程序长度不符")
+    if tournament:
+        images = {f"upu{w}_{kind}_iram_init.hex": params[index]
+                  for w in range(workers) for kind, index in (("cp", 7), ("dp", 8))}
+        images.update({"dsw_iram_init.hex": params[9], "uctl_iram_init.hex": params[10]})
+        for name, used in images.items():
+            image = read_hex(work / "run/in" / name)
+            if used != max((i+1 for i, word in enumerate(image) if word), default=0):
+                errors.append(f"{name} 的有效字数与声明不符")
+    console = (work / "simulation.log").read_text(encoding="utf-8")
+    if ">> Simulation Start" not in console or ">> Simulation End" not in console or re.search(
+            r"%Error|FATAL|Assertion failed|readmem.*not found|Reached max sim time", console, re.IGNORECASE):
+        errors.append("模型未正常完成或输入装载错误")
+    input_image = read_hex(work / "run/in/udm_mb0_init.hex")
+    output_image = read_hex(work / "run/in/udm_mb1_init.hex")
+    if len(input_image) != 1024 or output_image != [OUTPUT_SENTINEL] * 1024:
+        errors.append("MB0 镜像长度或 MB1 初态哨兵不符")
+
+    src = {i: stream(work / f"run/out/dsw_di{i}.log") for i in range(38)}
+    sources = set(range(2*workers)) | set(range(20,20+workers))
+    unexpected = [i for i, values in src.items() if values and i not in sources]
+    if unexpected:
+        errors.append(f"未使用的 DSW 输入存在事务：{unexpected}")
+    reads = {}
+    writes = stream(work / "run/out/dsw_do48.log")
+    data = stream(work / "run/out/dsw_do49.log")
+    allowed = {48: {2+2*w for w in range(workers)}, 49: {1+2*w for w in range(workers)}}
+    destinations = {48: writes, 49: data}
+    accounted_writes = set()
+    bank_conflicts = 0
+    for worker in range(workers):
+        row_first, row_limit = rows*worker//workers, rows*(worker+1)//workers
+        read_port, rx_port = 26+3*worker, 2*worker
+        lane_data = src[2*worker]
+        lane_addresses = src[2*worker+1]
+        lane_writes = {cycle: writes[cycle] for cycle in lane_data if cycle in writes}
+        lane_reads = {cycle: address for cycle, address in lane_addresses.items() if cycle not in lane_data}
+        if list(lane_reads.values()) != list(range(0x400+row_first*cols,0x400+row_limit*cols)):
+            errors.append(f"Heavy {worker} 的 MB0 地址有错序、重复或缺失")
+        returned = {cycle+2: input_image[address-0x400] for cycle, address in lane_reads.items()
+                    if 0 <= address-0x400 < len(input_image)}
+        if returned != src[20+worker]:
+            errors.append(f"Heavy {worker} 的 MB0 实际 MRD 数据、数量或相位错误")
+        if ((lane_reads | lane_writes) != lane_addresses
+                or any(data.get(cycle) != value for cycle, value in lane_data.items())):
+            errors.append(f"Heavy {worker} 的 TX 发布与实际读写端口事务不对应")
+        if list(lane_writes.values()) != list(range(0x800+2*row_first*k,0x800+2*row_limit*k)):
+            errors.append(f"Heavy {worker} 的 MB1 地址有错序、重复、缺失或触及哨兵")
+        overlaps = len(accounted_writes & lane_data.keys()) + len(reads.keys() & lane_reads.keys())
+        if overlaps:
+            errors.append(f"Heavy {worker} 在同一 Bank 发生同拍争用")
+        bank_conflicts += overlaps
+        accounted_writes.update(lane_data)
+        reads.update(lane_reads)
+        allowed.update({rx_port:{21+worker}, read_port:{2+2*worker}})
+        destinations[read_port] = lane_reads
+        if tournament:
+            destinations[rx_port] = returned
+    if tournament:
+        for port in MODEL_DO_PORTS:
+            if stream(work / f"run/out/dsw_do{port}.log") != destinations.get(port, {}):
+                errors.append(f"DSW 目的端口 DO{port} 的实际事务不符")
+    elif stream(work / "run/out/dsw_do26.log") != reads:
+        errors.append("MB0 实际读口与 Heavy 发布不符")
+    if writes.keys() != data.keys() or accounted_writes != writes.keys():
+        errors.append("业务 MWA/MWD 存在不同拍、缺失或额外事务")
+
+    route_image = read_hex(work / "run/in/dsw_iram_init.hex")
+    route = 0
+    executed = {port: {} for port in destinations}
+    for line in (work / "run/out/dsw_inst.log").read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        cycle, pc, code = line.split()
+        cycle, pc, code = int(cycle), int(pc), int(code, 16)
+        if pc >= len(route_image) or route_image[pc] != code:
+            errors.append("实际执行的 DSW 指令与装配镜像不符")
+            break
+        if tournament:
+            for port, transactions in executed.items():
+                source = ((route >> (6*port)) & 63)-1
+                if source in src and cycle in src[source]:
+                    transactions[cycle] = src[source][cycle]
+        dest = (code >> 32) & 31
+        if not code >> 63 and (code >> 37) & 31 == 0 and 16 <= dest <= 29:
+            shift = (dest-16)*32
+            route = (route & ~(0xffffffff << shift)) | ((code & 0xffffffff) << shift)
+            if any(((route >> (6*i)) & 63) not in ({0} | allowed.get(i, set())) for i in range(74)):
+                errors.append("DSW 配置启用了未使用的目的端口")
+                break
+        if not tournament:
+            for port, transactions in executed.items():
+                source = ((route >> (6*port)) & 63)-1
+                if source in src and cycle in src[source]:
+                    transactions[cycle] = src[source][cycle]
+    if executed != destinations:
+        errors.append("实际执行的分时路由与端口日志不符")
+
+    target = expected if reference_name == "cmodel" else standard
+    if sorted(writes.values()) != list(range(0x800, 0x800+2*rows*k)):
+        errors.append("MB1 业务区未完整交错写入或触及哨兵")
+    actual = {}
+    extra = 0
+    for cycle, address in writes.items():
+        offset = address-0x800
+        if offset in actual or not 0 <= offset < len(target):
+            extra += 1
+        if cycle in data:
+            actual[offset] = (cycle+1, data[cycle])
+    extra += len(data.keys()-writes.keys())
+    missing = sum(i not in actual for i in range(len(target)))
+    mismatched = sum(i in actual and actual[i][1] != v for i, v in enumerate(target))
+    if extra or missing or mismatched:
+        errors.append(f"业务输出错 {mismatched}，缺 {missing}，多 {extra}")
+    model_diffs = sum(a != b for a,b in zip(expected,standard))
+    upu_diffs = sum(i in actual and actual[i][1] != v for i,v in enumerate(standard))
+    if model_diffs or upu_diffs:
+        errors.append(f"原位型或稳定列号与独立 C 不一致：cmodel {model_diffs}，UPU {upu_diffs}")
+    uctl_cycles = [int(line.split()[0]) for line in (work / "run/out/uctl_inst.log").read_text().splitlines()
+                   if line.strip() and not line.lstrip().startswith("#")]
+    start = uctl_cycles[0] if uctl_cycles else None
+    end = max(writes)+1 if writes else None
+    first = min(writes)+1 if writes else None
+    if end is not None and (not uctl_cycles or uctl_cycles[-1] < end+8 or
+                            max(reads,default=0) > end or max(data,default=0) > end):
+        errors.append("末写后的静默观察不足或仍有访存")
+    delay = end-start if end is not None and start is not None else None
+    per_word = delay/n if delay is not None else None
+    limit = (45 if tournament else 79.5) if (rows,cols,k) == (16,16,8) else None
+    if limit is not None and (per_word is None or per_word*workers >= limit):
+        errors.append(f"默认规模等效单核周期未低于 {limit:g}")
+    if tournament and (rows,cols,k) == (16,16,8) and (delay is None or delay > 4000):
+        errors.append("默认规模端到端超过 4000 拍")
+    numeric_errors = [abs(f32(a)-f32(b)) for a,b in zip(expected[::2],standard[::2]) if a != b]
+    return {"pass": not errors, "errors": errors, "reference": reference_name,
+            "bit_match": len(target)-missing-mismatched, "bit_mismatch": mismatched,
+            "extra_beats": extra, "missing_beats": missing, "actual": actual,
+            "raw_reads": len(reads), "memory_reads": len(reads), "memory_writes": len(writes),
+            "bank_conflicts": bank_conflicts,
+            "output_writes": len(writes), "model_vs_standard_differences": model_diffs,
+            "upu_vs_standard_differences": upu_diffs, "max_abs_error": max(numeric_errors,default=0),
+            "upu_count": workers, "heavy_count": workers, "medm_count": 0, "alu_count": workers,
+            "input_num": n, "e2e_start": start, "e2e_end": end,
+            "e2e_delay": delay, "e2e_throughput": per_word,
+            "net_throughput": (end-first)/n if end is not None else None,
+            "instruction_words": params[7:], "observation": "实际 DSW 输出及执行路由，写接受为下一拍"}
+
+
 def check(work, info, expected, standard, reference_name):
+    if info["writeback_profile"] in (PROFILE, SELECTION_PROFILE):
+        return check_local(work, info, expected, standard, reference_name)
     rows, cols, k = (int(info[x]) for x in ("rows", "cols", "k"))
     shape_check(rows, cols, k)
     p, workers = 1 << (k - 1).bit_length(), min(rows, 4)
+    legacy = info["writeback_profile"] == LEGACY_PROFILE
+    if not legacy and p >= 8 and cols <= 2 * p:
+        p = 1 << (cols - 1).bit_length()
     errors = []
     params = read_hex(work / "run/out/ah20_parameters.txt")
     if len(params) != 11 or params[:5] != [rows, cols, k, workers, p]:
@@ -223,8 +396,10 @@ def check(work, info, expected, standard, reference_name):
     state = [read_hex(work / f"run/in/udm_mb{b}_init.hex") for b in range(10)]
     if any(len(bank) != 1024 for bank in state):
         raise ValueError("UDM镜像长度必须为1024字")
-    if any(any(bank) for bank in state[1:]):
-        errors.append("输出和工作区初态应为零，不允许预置候选或结果")
+    if any(any(bank) for bank in state[2:]):
+        errors.append("工作区初态应为零，不允许预置候选")
+    if state[1] != [0 if legacy else OUTPUT_SENTINEL] * 1024:
+        errors.append("输出区初态与此版本的空值约定不符")
     src = {i: stream(work / f"run/out/dsw_di{i}.log")
            for i in set(range(16)) | set(range(22, 30))}
     route = sum((v & 0xffffffff) << (32 * i) for i, v in
@@ -362,7 +537,8 @@ def report_text(work, info, result, expected, standard):
              f"model vs C bits: {result['model_vs_standard_differences']} differences",
              f"UPU vs C bits  : {result['upu_vs_standard_differences']} differences",
              f"max abs error : {result['max_abs_error']:.9g} (cmodel vs standard C)", "",
-             "=== PERFORMANCE (Heavy + Medm / UPT0) ===",
+             ("=== PERFORMANCE (Heavy / UPT0) ===" if info["writeback_profile"] in (PROFILE, SELECTION_PROFILE)
+              else "=== PERFORMANCE (Heavy + Medm / UPT0) ==="),
              "dtype          : fp32",
              f"alu count      : {result['alu_count']} ({result['heavy_count']} Heavy + {result['medm_count']} Medm; {result['upu_count']} UPU cores)",
              f"input num      : {result['input_num']} FP32 elements; {len(expected)//2} output pairs",
@@ -375,6 +551,8 @@ def report_text(work, info, result, expected, standard):
              f"e2e delay      : {result['e2e_delay']} cycles",
              f"e2e throughput : {result['e2e_throughput']:.4g} cyc/input"
                  if result["e2e_throughput"] is not None else "e2e throughput : N/A",
+             f"per-alu e2e    : {result['e2e_throughput'] * result['alu_count']:.4g} alu*cyc/input"
+                 if result["e2e_throughput"] is not None else "per-alu e2e    : N/A",
              f"raw reads      : {result['raw_reads']}",
              f"output writes  : {result['output_writes']}", "",
              "=== SUMMARY ===", f"bit_match     : {result['bit_match']}",
@@ -400,7 +578,7 @@ def main():
     ap.add_argument("--cols", type=int, default=16)
     ap.add_argument("--k", type=int, default=8)
     ap.add_argument("--n", type=int, help="兼容总输入数，必须等于rows*cols")
-    ap.add_argument("--distribution", choices=["regular", "random"], default="regular")
+    ap.add_argument("--distribution", choices=["regular", "random", "ties", "ascending", "edges"], default="regular")
     ap.add_argument("--seed", type=int, default=20261102)
     ap.add_argument("--reference", choices=["cmodel", "standard"], default="cmodel")
     ap.add_argument("--c-model-root", type=Path, default=os.environ.get("U2CHIP_CMODEL_ROOT") or ROOT / "app/c_model")
@@ -425,11 +603,23 @@ def main():
         (work / "run/out").mkdir()
         source = snapshot(work)
         rng = random.Random(args.seed)
-        raw = [u32((i % 17 - 8) * 0.125) for i in range(rows * cols)] if args.distribution == "regular" else [
-            u32(rng.uniform(-8, 8)) for _ in range(rows * cols)]
+        if args.distribution == "ties":
+            tied = [u32(3.0), u32(3.0), u32(-0.0), u32(0.0), u32(-2.0)]
+            raw = [tied[j % len(tied)] for _ in range(rows) for j in range(cols)]
+        elif args.distribution == "edges":
+            words = [0xff800000, 0xff7fffff, 0x80000001, 0x80000000, 0, 1,
+                     0x7f7fffff, 0x7f800000, 0, 0x80000000, 0xc0400000]
+            raw = [words[(j + r*4) % len(words)] for r in range(rows) for j in range(cols)]
+        elif args.distribution == "ascending":
+            raw = [u32(float(j - cols // 2)) for _ in range(rows) for j in range(cols)]
+        elif args.distribution == "regular":
+            raw = [u32((i % 17 - 8) * 0.125) for i in range(rows * cols)]
+        else:
+            raw = [u32(rng.uniform(-8, 8)) for _ in range(rows * cols)]
         write_hex(work / "run/in/udm_mb0_init.hex", raw + [0] * (1024 - len(raw)))
         for bank in range(1, 10):
-            write_hex(work / f"run/in/udm_mb{bank}_init.hex", [0] * 1024)
+            fill = OUTPUT_SENTINEL if bank == 1 else 0
+            write_hex(work / f"run/in/udm_mb{bank}_init.hex", [fill] * 1024)
         info = {"case": CASE, "writeback_profile": PROFILE, "rows": rows, "cols": cols, "k": k,
                 "n": rows * cols, "distribution": args.distribution, "seed": args.seed,
                 "c_model_root": str(model), "source": str(source), "entry": "case --run"}
@@ -441,7 +631,8 @@ def main():
     elif args.root or args.run_dir:
         work = (args.run_dir or Path(args.root)).resolve()
         info = json.loads((work / "inputs.json").read_text(encoding="utf-8"))
-        if info.get("case") != CASE or info.get("writeback_profile") != PROFILE:
+        if info.get("case") != CASE or info.get("writeback_profile") not in (
+                PROFILE, SELECTION_PROFILE, NETWORK_PROFILE, LEGACY_PROFILE):
             raise ValueError("旧运行请使用原归档检查器，保留原身份")
         expected = read_hex(work / "run/out/cmodel.hex")
         standard = read_hex(work / "run/out/standard.hex")
@@ -458,17 +649,20 @@ def main():
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         work = ROOT / "run/compiler-ai/aihot" / CASE / (stamp + "-public")
         work.mkdir(parents=True, exist_ok=False)
-        for name in ("in", "out"):
-            shutil.copytree(public_root / "run" / name, work / "run" / name,
-                            ignore=shutil.ignore_patterns("*.vcd"))
+        shutil.copytree(public_root / "run/in", work / "run/in")
+        (work / "run/out").mkdir()
+        profile = PROFILE if params[6] == 1 else SELECTION_PROFILE
+        traces = TOURNAMENT_TRACE_FILES if profile == PROFILE else TRACE_FILES
+        for name in traces | {"ah20_parameters.txt"}:
+            shutil.copy2(public_root / "run/out" / name, work / "run/out" / name)
         log = Path(os.environ.get("PUT_CASE_LOG") or public_root / "run/out/run_sim.log").resolve()
         if not log.is_relative_to(public_root):
             raise ValueError("公共日志不属于本次运行目录")
-        if (log).is_file(): shutil.copy2(log, work / "simulation.log")
+        shutil.copy2(log, work / "simulation.log")
         source = snapshot(work)
         raw = read_hex(work / "run/in/udm_mb0_init.hex")[:rows * cols]
         expected, standard = reference(work, source, model, raw, rows, cols, k)
-        info = {"case": CASE, "writeback_profile": PROFILE, "rows": rows, "cols": cols,
+        info = {"case": CASE, "writeback_profile": profile, "rows": rows, "cols": cols,
                 "k": k, "n": rows * cols, "entry": "public", "public_root": str(public_root),
                 "execution_root": str(public_root), "source": str(source), "c_model_root": str(model)}
         existing_info = public_root / "inputs.json"
@@ -485,7 +679,7 @@ def main():
     (work / "check.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (work / "bitmatch.txt").write_text(text, encoding="utf-8")
     if not args.keep_case_report:
-        checker_report_path(Path(__file__).with_name("bitmatch.txt")).write_text(text, encoding="utf-8")
+        Path(__file__).with_name("bitmatch.txt").write_text(text, encoding="utf-8")
     visible = text.split("\nRUN CONFIG:")[0]
     if args.no_perf:
         visible = re.sub(r"=== PERFORMANCE.*?=== SUMMARY ===", "=== SUMMARY ===", visible, flags=re.S)

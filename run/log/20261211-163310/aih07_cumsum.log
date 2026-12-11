@@ -1,0 +1,26 @@
+logdir run/log/single/aih07_cumsum/20261211-172841
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih07_cumsum
+
+@ 2. compiling sw 
+cp ./app/aih07_cumsum/aih07_cumsum.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp uasm_ref ah07_parameters.txt
+./app/aih07_cumsum/ah07_cumsum_check.py
+
+run time: 2-sw compile: 0.3s  ; 3-hw compile: 0.3s  ; 4-run hw sim: 3.2s  ; 5-check result: 13.6s  total: 20.6s
+check result: PASS
+
+aih07_cumsum | 64        | PASS 64/64 | 252       | 1              | 3.94           | 2

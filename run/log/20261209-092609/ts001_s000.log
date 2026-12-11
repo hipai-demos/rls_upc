@@ -25,8 +25,8 @@ archive dsw logs x182; checker reads those same bytes
 cp uasm_ref ts001_s000_parameters.txt
 ./app/ts001_s000/ts001_s000_check.py
 ts001_s000 检查报告
-root           : <rls_upc>
-运行身份       : 公共流程本次产物（优先绑定 PUT_CASE_LOG=<rls_upc>/run/out/run_sim.log）
+root           : /home/daxiang/project/gitlab/rls_upc_20261209
+运行身份       : 公共流程本次产物（优先绑定 PUT_CASE_LOG=/home/daxiang/project/gitlab/rls_upc_20261209/run/out/run_sim.log）
 
 === PERFORMANCE (Heavy / UPT0) ===
 core           : Heavy

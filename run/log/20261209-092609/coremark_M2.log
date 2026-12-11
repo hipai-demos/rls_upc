@@ -27,7 +27,7 @@ cp ./app/coremark_M2/ref_out.hex ./run/out/ref_out.hex
 ./app/coremark_M2/coremark_M2_check.py
 =================================== 
 case: coremark_M2
-root: <rls_upc>
+root: /home/daxiang/project/gitlab/rls_upc_20261209
 result: dsw_di1.log vs ref_out.hex: 25/25 matched, 25 observed
 === SUMMARY ===
 input num      : 25
@@ -41,7 +41,7 @@ RESULT        : PASS
 =================================== 
 === PERFORMANCE (result) ===
 alu count      : 2 (2 Heavy + 0 Medm; 2 UPU cores)
-log            : <rls_upc>/run/out/dsw_di1.log (25 events)
+log            : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/dsw_di1.log (25 events)
 input num      : 25
 net throughput : 1 cyc/result
 per-alu ii     : 2 alu*cyc/result

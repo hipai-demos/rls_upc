@@ -1,0 +1,26 @@
+logdir run/log/single/aih15_gemv/20261211-173123
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih15_gemv
+
+@ 2. compiling sw 
+cp ./app/aih15_gemv/aih15_gemv.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp uasm_ref ah15_parameters.txt
+./app/aih15_gemv/ah15_gemv_check.py
+
+run time: 2-sw compile: 0.3s  ; 3-hw compile: 0.2s  ; 4-run hw sim: 4.4s  ; 5-check result: 13.0s  total: 21.3s
+check result: PASS
+
+aih15_gemv | 256       | PASS 16/16 | 479       | 1.27           | 1.87           | 2.54

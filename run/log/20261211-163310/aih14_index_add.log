@@ -1,0 +1,26 @@
+logdir run/log/single/aih14_index_add/20261211-173049
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih14_index_add
+
+@ 2. compiling sw 
+cp ./app/aih14_index_add/aih14_index_add.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp uasm_ref ah14_parameters.txt
+./app/aih14_index_add/ah14_index_add_check.py
+
+run time: 2-sw compile: 0.3s  ; 3-hw compile: 0.2s  ; 4-run hw sim: 8.3s  ; 5-check result: 13.1s  total: 25.2s
+check result: PASS
+
+aih14_index_add | 256       | PASS 256/256 | 971       | 3.53           | 3.79           | 7.06

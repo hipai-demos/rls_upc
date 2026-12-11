@@ -1,0 +1,25 @@
+logdir run/log/single/cw09_CORDIC/20261211-172325
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw09_CORDIC
+
+@ 2. compiling sw 
+cp ./app/cw09_CORDIC/cw09_CORDIC.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+./app/cw09_CORDIC/cw09_CORDIC_check.py
+
+run time: 2-sw compile: 0.3s  ; 3-hw compile: 0.2s  ; 4-run hw sim: 9.9s  ; 5-check result: 1.1s  total: 14.8s
+check result: PASS
+
+cw09_CORDIC | 2         | PASS 36/36 | 248       | 121.5          | 124            | 243

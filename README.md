@@ -47,5 +47,10 @@ cd $HiPAI_UPC
 
 # 3. Change Log
 
+2026/12/06: Initial UPC hardware replay release package.
+2026/12/08: Decouple checker dependencies, add shared release_bitmatch.py engine, and update 62 cases (95 total).
+2026/12/09: Fix summary parsing for cw24/aih18/aih19, verify 95/95 PASS, and archive logs under run/log/20261209-092609/.
+2026/12/11: 更新 14 个 case_world 与 8 个 aihot_fp32 优化实现，新增 l1_dep2_safesoftmax（共 96 例），29 个更新用例实测全部通过并归档日志至 run/log/20261211-163310/。
+
 # EoF
 ```

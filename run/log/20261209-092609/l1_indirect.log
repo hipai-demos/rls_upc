@@ -24,7 +24,7 @@ archive dsw logs x182; checker reads those same bytes
 @ 5. checking result 
 cp ./app/l1_indirect/ref_out.hex ./run/out/ref_out.hex
 ./app/l1_indirect/l1_indirect_check.py
-C reference    : <rls_upc>/app/l1_indirect/l1_indirect.c (本次原始输入，直接调用原C)
+C reference    : /home/daxiang/project/gitlab/rls_upc_20261209/app/l1_indirect/l1_indirect.c (本次原始输入，直接调用原C)
 === l1_indirect (Heavy / UPT0) ===
 比较范围：32项业务桶、29项有效记录及Q；完整写对/保护区/DONE另查
 bit_match     : 62
@@ -38,7 +38,7 @@ e2e delay      : 204 cycles (UCTL首指令至DSW接受DONE写对)
 e2e throughput : 6.375 cyc/input
 net throughput : 4.285714286 cyc/update (有效桶写对接受平均间隔)
 per-alu ii     : 8.571428571 alu*cyc/update
-C reference    : <rls_upc>/app/l1_indirect/l1_indirect.c (本次原始输入，直接调用原C)
+C reference    : /home/daxiang/project/gitlab/rls_upc_20261209/app/l1_indirect/l1_indirect.c (本次原始输入，直接调用原C)
 === l1_indirect (Medm / UPT1) ===
 比较范围：32项业务桶、29项有效记录及Q；完整算术流/写对/保护区/DONE另查
 bit_match     : 62

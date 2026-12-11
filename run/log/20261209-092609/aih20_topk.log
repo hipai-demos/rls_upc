@@ -25,9 +25,9 @@ archive dsw logs x182; checker reads those same bytes
 cp uasm_ref ah20_parameters.txt
 cp ./app/aih20_topk/ref_out.hex ./run/out/ref_out.hex
 ./app/aih20_topk/ah20_topk_check.py
-公共checker核对实际运行：<rls_upc>；本步骤不重新仿真。
+公共checker核对实际运行：/home/daxiang/project/gitlab/rls_upc_20261209；本步骤不重新仿真。
 ah20_topk：FP32 16x16 TopK k=8
-root : <rls_upc>/run/compiler-ai/aihot/ah20_topk/20261209-093527-981340-public
+root : /home/daxiang/project/gitlab/rls_upc_20261209/run/compiler-ai/aihot/ah20_topk/20261209-093527-981340-public
 reference : cmodel
 
 === NUMERICAL ===

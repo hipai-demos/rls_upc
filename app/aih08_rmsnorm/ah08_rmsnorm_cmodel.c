@@ -75,3 +75,25 @@ void rmsnorm_fp32_cmodel_rsqrt(const cm_f32 *x,const cm_f32 *gamma,cm_f32 *y,
         for(int c=0;c<cols;++c)y[r*cols+c]=cm_mul(cm_mul(x[r*cols+c],inv),gamma[c]);
     }
 }
+
+/* 2026-12-10: 行间交错只改变调度，同行仍从 +0 按列顺序执行 FFMA。 */
+void rmsnorm_fp32_cmodel_interleaved(const cm_f32 *x, const cm_f32 *gamma, cm_f32 *y,
+                                    int rows, int cols, cm_f32 eps) {
+    cm_error = CM_OK;
+    if (cols != 16) {
+        cm_error = CM_ARGUMENT_DOMAIN;
+        return;
+    }
+    for (int r = 0; r < rows; ++r) {
+        int first = r * cols;
+        cm_f32 sum = 0;
+        for (int c = 0; c < cols; ++c) {
+            cm_f32 value = x[first + c];
+            sum = alu_ffma(value, value, sum, ALU_RM_RNE).y;
+        }
+        cm_f32 ms_eps = alu_ffma(sum, UINT32_C(0x3d800000), eps, ALU_RM_RNE).y;
+        cm_f32 inv = alu_sfu_alg(ALU_SFU_RSQRT, ms_eps, ALU_RM_RNE).y;
+        for (int c = 0; c < cols; ++c)
+            y[first + c] = cm_mul(cm_mul(x[first + c], inv), gamma[c]);
+    }
+}

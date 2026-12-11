@@ -1,0 +1,28 @@
+logdir run/log/single/coremark_M2/20261211-164709
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: coremark_M2
+
+@ 2. compiling sw 
+cp ./app/coremark_M2/coremark_M2.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+ensure_uasm_side: no side files in this release for coremark_M2
+cp ./app/coremark_M2/ref_out.hex ./run/out/ref_out.hex
+./app/coremark_M2/coremark_M2_check.py
+
+run time: 2-sw compile: 0.3s  ; 3-hw compile: 0.2s  ; 4-run hw sim: 1.7s  ; 5-check result: 0.3s  total: 5.6s
+check result: PASS
+
+coremark_M2 | 25        | PASS 25/25 | 55        | 1              | 2.2            | 2
+

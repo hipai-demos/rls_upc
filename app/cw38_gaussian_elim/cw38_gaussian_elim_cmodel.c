@@ -1,5 +1,6 @@
 /* FP32 reference for the fixed 4x4 Gauss-Jordan solver.
  * r0p0: Preserve the clean C pivot rule and expose committed stage snapshots. Codex, 2026/11/27.
+ * r1p0: One FP32 reciprocal per pivot row and fused trailing updates. Codex, 2026/12/10.
  * Build with -ffp-contract=off -fno-fast-math and round to nearest, ties to even.
  */
 #include <math.h>
@@ -48,16 +49,18 @@ int gaussian_elim4_model(const float A[4][4], const float b[4], float x[4],
 
         float next[4][5];
         memcpy(next, state, sizeof next);
-        for (int col = k; col < 5; ++col) {
-            const volatile float normalized = state[pivot][col] / factor[k];
+        for (int row = 0; row < 4; ++row) {
+            next[row][k] = factor[row];
+        }
+        const float reciprocal = 1.0f / factor[k];
+        for (int col = k + 1; col < 5; ++col) {
+            const float normalized = state[pivot][col] * reciprocal;
             next[k][col] = normalized;
             for (int row = 0; row < 4; ++row) {
                 if (row == k) {
                     continue;
                 }
-                const volatile float product = factor[row] * normalized;
-                const volatile float updated = state[source_row[row]][col] - product;
-                next[row][col] = updated;
+                next[row][col] = fmaf(-factor[row], normalized, state[source_row[row]][col]);
             }
         }
         memcpy(stages[k], next, sizeof next);

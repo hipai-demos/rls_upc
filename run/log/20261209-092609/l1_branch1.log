@@ -27,7 +27,7 @@ cp ./app/l1_branch1/ref_out.hex ./run/out/ref_out.hex
 ./app/l1_branch1/l1_branch1_check.py
 l1_branch1：Heavy/UPT0 UPU0、1；Medm/UPT1 UPU4、5、6，同次运行
 验收：按 C 拆分的有序结果流；无原位写地址，不声称物理 RAM 写入
-root: <rls_upc>
+root: /home/daxiang/project/gitlab/rls_upc_20261209
 
 ════════════════════════════════════════════════
 CHECK: Heavy / UPT0
@@ -63,7 +63,7 @@ Heavy / UPT0: WS_SIMEND cyc=170，末结果后观察 115 拍
 
 === PERFORMANCE (Heavy / UPT0) ===
 upu count      : 2
-log            : <rls_upc>/run/out/dsw_di1.log (32 vld=1 && rdy=1 beats)
+log            : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/dsw_di1.log (32 vld=1 && rdy=1 beats)
 input num      : 32
 net throughput : 1 cyc/result
 e2e start      : cyc=0 (本 UPT 的 UCTL 首条日志)
@@ -105,7 +105,7 @@ Medm / UPT1: WS_SIMEND cyc=170，末结果后观察 106 拍
 
 === PERFORMANCE (Medm / UPT1) ===
 upu count      : 3
-log            : <rls_upc>/run/out/upt1_dsw_di13.log (32 vld=1 && rdy=1 beats)
+log            : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/upt1_dsw_di13.log (32 vld=1 && rdy=1 beats)
 input num      : 32
 net throughput : 1 cyc/result
 e2e start      : cyc=0 (本 UPT 的 UCTL 首条日志)

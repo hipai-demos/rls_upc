@@ -25,12 +25,12 @@ archive dsw logs x182; checker reads those same bytes
 cp uasm_ref ah07_parameters.txt
 cp ./app/aih07_cumsum/ref_out.hex ./run/out/ref_out.hex
 ./app/aih07_cumsum/ah07_cumsum_check.py
-case artifacts : <rls_upc>/run/compiler-ai/aihot/ah07_cumsum/20261209-093314-808699
+case artifacts : /home/daxiang/project/gitlab/rls_upc_20261209/run/compiler-ai/aihot/ah07_cumsum/20261209-093314-808699
 ah07_cumsum：同次运行，各实现分别检查
-root           : <rls_upc>/run/compiler-ai/aihot/ah07_cumsum/20261209-093314-808699
+root           : /home/daxiang/project/gitlab/rls_upc_20261209/run/compiler-ai/aihot/ah07_cumsum/20261209-093314-808699
 reference      : cmodel; 原C/cmodel逐项FADD/RNE
 === cmodel / standard C vs UPU (Heavy / UPT0) ===
-log : <rls_upc>/run/compiler-ai/aihot/ah07_cumsum/20261209-093314-808699/run/out/dsw_di1.log
+log : /home/daxiang/project/gitlab/rls_upc_20261209/run/compiler-ai/aihot/ah07_cumsum/20261209-093314-808699/run/out/dsw_di1.log
 compare_len : 64
 bit_match   : 64
 bit_mismatch: 0
@@ -58,7 +58,7 @@ e2e delay      : 539 cycles
 e2e throughput : 8.422 cyc/input (e2e delay / input num)
 
 === cmodel / standard C vs UPU (Medm / UPT1) ===
-log : <rls_upc>/run/compiler-ai/aihot/ah07_cumsum/20261209-093314-808699/run/out/upt1_dsw_di9.log
+log : /home/daxiang/project/gitlab/rls_upc_20261209/run/compiler-ai/aihot/ah07_cumsum/20261209-093314-808699/run/out/upt1_dsw_di9.log
 compare_len : 64
 bit_match   : 64
 bit_mismatch: 0
@@ -86,7 +86,7 @@ e2e delay      : 468 cycles
 e2e throughput : 7.312 cyc/input (e2e delay / input num)
 
 === cmodel / standard C vs UPU (Medm / UPT2) ===
-log : <rls_upc>/run/compiler-ai/aihot/ah07_cumsum/20261209-093314-808699/run/out/upt2_dsw_di9.log
+log : /home/daxiang/project/gitlab/rls_upc_20261209/run/compiler-ai/aihot/ah07_cumsum/20261209-093314-808699/run/out/upt2_dsw_di9.log
 compare_len : 64
 bit_match   : 64
 bit_mismatch: 0

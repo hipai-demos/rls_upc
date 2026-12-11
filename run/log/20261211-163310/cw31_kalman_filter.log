@@ -1,0 +1,25 @@
+logdir run/log/single/cw31_kalman_filter/20261211-172631
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw31_kalman_filter
+
+@ 2. compiling sw 
+cp ./app/cw31_kalman_filter/cw31_kalman_filter.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+./app/cw31_kalman_filter/cw31_kalman_filter_check.py
+
+run time: 2-sw compile: 0.3s  ; 3-hw compile: 0.3s  ; 4-run hw sim: 15.6s  ; 5-check result: 0.8s  total: 20.2s
+check result: PASS
+
+cw31_kalman_filter | 8         | PASS 124/124 | 438       | 22             | 54.75          | 44

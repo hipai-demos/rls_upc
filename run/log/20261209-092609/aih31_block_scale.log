@@ -27,7 +27,7 @@ cp ./app/aih31_block_scale/ref_out.hex ./run/out/ref_out.hex
 ./app/aih31_block_scale/ah31_block_scale_check.py
 =================================== 
 case: aih31_block_scale
-root: <rls_upc>
+root: /home/daxiang/project/gitlab/rls_upc_20261209
 result: dsw_di1.log vs ref_out.hex: 5/5 matched, 5 observed
 === SUMMARY ===
 input num      : 5
@@ -41,7 +41,7 @@ RESULT        : PASS
 =================================== 
 === PERFORMANCE (result) ===
 alu count      : 1 (1 Heavy + 0 Medm; 1 UPU cores)
-log            : <rls_upc>/run/out/dsw_di1.log (5 events)
+log            : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/dsw_di1.log (5 events)
 input num      : 5
 net throughput : 9 cyc/result
 per-alu ii     : 9 alu*cyc/result

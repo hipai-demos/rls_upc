@@ -26,7 +26,7 @@ cp uasm_ref ah16_parameters.txt
 cp ./app/aih16_gemm/ref_out.hex ./run/out/ref_out.hex
 ./app/aih16_gemm/ah16_gemm_check.py
 ah16_gemm：INT32 8×8×16 GEMM
-run            : <rls_upc>/run/compiler-ai/aihot/ah16_gemm/int32-20261209-093440-129077
+run            : /home/daxiang/project/gitlab/rls_upc_20261209/run/compiler-ai/aihot/ah16_gemm/int32-20261209-093440-129077
 === integer C vs UPU ===
 bit_match     : 64
 bit_mismatch  : 0

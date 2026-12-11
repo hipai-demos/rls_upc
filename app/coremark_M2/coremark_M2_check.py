@@ -1,35 +1,62 @@
 #!/usr/bin/env python3
-"""Compare a UPC case's published reference streams with a simulation run."""
-
+"""A-grade checker for coremark_M2: stub=>FAIL; else exact C vs dsw_di1."""
+# 修订 2026-11-30，Codex：性能段用 - 表示主精度未确认。
+from __future__ import annotations
+import argparse, sys
 from pathlib import Path
-import sys
+CASE = "cm02_M2"
+V_REL = "app/coremark_M2/cm02_M2.v"
+EXPECT = [7, 14, 21, 28, 35, 42, 49, 56, 63, 70, 77, 84, 91, 98, 105, 112, 119, 126, 133, 140, 147, 154, 161, 168, 175]
 
-# Each entry declares a label, a case reference file, and a simulation log.
-STREAMS = (
-    ("result", "ref_out.hex", "run/out/dsw_di1.log"),
-)
-# Set the input count when it differs from the number of reference words.
-INPUT_NUM = None
-
+def repo_root():
+    here = Path(__file__).resolve()
+    for p in [here.parent, *here.parents]:
+        if (p / "run" / "out").is_dir() and (p / "run" / "scripts").is_dir():
+            return p
+    return Path.cwd()
 
 def main() -> int:
-    case_dir = Path(__file__).resolve().parent
-    for root in case_dir.parents:
-        scripts = root / "run" / "scripts"
-        if case_dir.is_relative_to(root / "app") and (scripts / "release_bitmatch.py").is_file():
-            sys.path.insert(0, str(scripts))
-            from release_bitmatch import check_streams
-
-            case = case_dir.relative_to(root / "app").as_posix()
-            runtime_root = root
-            # The optional path is the root of a full UPC repository copy.
-            if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
-                runtime_root = Path(sys.argv[1]).resolve()
-            return check_streams(case, STREAMS, runtime_root, input_num=INPUT_NUM)
-    print("reason: checker requires its case directory under app/ and the UPC check library")
-    print("RESULT: FAIL")
-    return 1
-
+    ap = argparse.ArgumentParser()
+    ap.add_argument("root", nargs="?", default=None)
+    ap.add_argument("--log0", default="run/out/dsw_di1.log")
+    ap.add_argument("--no-perf", action="store_true")
+    args = ap.parse_args()
+    base = Path(args.root).resolve() if args.root else repo_root()
+    sys.path.insert(0, str(base / "run" / "scripts"))
+    from checker_lib import compare_exact, fail_no_expect, fail_stub, is_stub_asm
+    vpath = base / V_REL
+    print("=================================== ")
+    print(f"{CASE} A-grade bitmatch check")
+    if is_stub_asm(vpath):
+        return fail_stub(CASE, vpath)
+    if EXPECT is None:
+        return fail_no_expect(CASE)
+    print(f"C expect n={len(EXPECT)}")
+    di1 = base / "run/out/dsw_di1.log"
+    do28 = base / "run/out/dsw_do28.log"
+    log0 = base / args.log0
+    if args.log0 == "run/out/dsw_di1.log":
+        log0 = di1 if di1.is_file() else do28
+    r = compare_exact(f"C vs {log0.name} ({CASE})", EXPECT, log0)
+    print("=== SUMMARY ===")
+    print(f"bit_match     : {r['match']}")
+    print(f"bit_mismatch  : {r['mismatch']}")
+    print(f"extra_beats   : {r['extra']}")
+    print(f"missing_beats : {r['missing']}")
+    print(f"RESULT        : {'PASS' if r['pass'] else 'FAIL'}")
+    print("=================================== ")
+    if not getattr(args, "no_perf", False):
+        from checker_lib import report_dsw_performance
+        _in_n = len(EXPECT) if EXPECT is not None else 0
+        report_dsw_performance(
+            f"{log0.name} / expect",
+            log0,
+            input_num=_in_n,
+            base=base,
+            max_beats=_in_n if _in_n > 0 else None,
+            dtype="int32",
+        )
+    return 0 if r["pass"] else 1
 
 if __name__ == "__main__":
     sys.exit(main())

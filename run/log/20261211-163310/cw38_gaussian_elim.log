@@ -1,0 +1,25 @@
+logdir run/log/single/cw38_gaussian_elim/20261211-172752
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw38_gaussian_elim
+
+@ 2. compiling sw 
+cp ./app/cw38_gaussian_elim/cw38_gaussian_elim.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+./app/cw38_gaussian_elim/cw38_gaussian_elim_check.py
+
+run time: 2-sw compile: 0.3s  ; 3-hw compile: 0.3s  ; 4-run hw sim: 35.0s  ; 5-check result: 1.0s  total: 40.2s
+check result: PASS
+
+cw38_gaussian_elim | 10        | PASS 10/10 | 380       | 6              | 38             | 24

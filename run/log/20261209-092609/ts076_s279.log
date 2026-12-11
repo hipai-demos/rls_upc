@@ -26,7 +26,7 @@ cp uasm_ref ts076_s279_parameters.txt
 ./app/ts076_s279/ts076_s279_check.py
 ========================================================================
 ts076_s279 检查报告  (N=160, Branchless if-conversion 6-Pass Spatial Pipeline)
-root           : <rls_upc>
+root           : /home/daxiang/project/gitlab/rls_upc_20261209
 
 === PERFORMANCE (Heavy(4) / UPT0) ===
 core           : Heavy

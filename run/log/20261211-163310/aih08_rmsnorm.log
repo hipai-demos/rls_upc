@@ -1,0 +1,26 @@
+logdir run/log/single/aih08_rmsnorm/20261211-172910
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih08_rmsnorm
+
+@ 2. compiling sw 
+cp ./app/aih08_rmsnorm/aih08_rmsnorm.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp uasm_ref ah08_parameters.txt
+./app/aih08_rmsnorm/ah08_rmsnorm_check.py
+
+run time: 2-sw compile: 0.3s  ; 3-hw compile: 0.3s  ; 4-run hw sim: 10.5s  ; 5-check result: 16.5s  total: 31.1s
+check result: PASS
+
+aih08_rmsnorm | 256       | PASS 256/256 | 1325      | 4.18           | 5.18           | 12.53

@@ -25,7 +25,7 @@ archive dsw logs x182; checker reads those same bytes
 ensure_uasm_side: no side files in this release for aih22_gaussian
 cp ./app/aih22_gaussian/ref_out.hex ./run/out/ref_out.hex
 ./app/aih22_gaussian/ah22_gaussian_check.py
-release image: <rls_upc>/app/aih22_gaussian/aih22_gaussian.hex
+release image: /home/daxiang/project/gitlab/rls_upc_20261209/app/aih22_gaussian/aih22_gaussian.hex
 ah22 Gaussian：单UPT混合流水，运行期参数，直接调用硬件CORDIC
 artifacts      : /tmp/u2-qa2wcozr/20261209-093544-077179-public
 parameter read : True

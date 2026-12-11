@@ -1,0 +1,26 @@
+logdir run/log/single/cw24_BatchNorm/20261211-172602
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw24_BatchNorm
+
+@ 2. compiling sw 
+cp ./app/cw24_BatchNorm/cw24_BatchNorm.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp ./app/cw24_BatchNorm/ref_out.hex ./run/out/ref_out.hex
+./app/cw24_BatchNorm/cw24_BatchNorm_check.py
+
+run time: 2-sw compile: 0.3s  ; 3-hw compile: 0.2s  ; 4-run hw sim: 14.8s  ; 5-check result: 0.5s  total: 19.5s
+check result: PASS
+
+cw24_BatchNorm | 130       | PASS 130/130 | 1249      | 1              | 9.61           | 4

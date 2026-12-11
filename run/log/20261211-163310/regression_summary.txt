@@ -1,0 +1,32 @@
+case name                   | input num | bitmatch       | e2e_delay | net_throughput | e2e_throughput | alu_II
+l1_dep2_safesoftmax         | 128       | PASS           | 798       | 6.23           | 6.23           | 12.47
+cw06_BFS                    | 12        | PASS 6/6       | 327       | 32.25          | 27.25          | 64.5
+cw07_DFS                    | 6         | PASS 6/6       | 496       | 88             | 82.67          | 176
+cw09_CORDIC                 | 2         | PASS 36/36     | 248       | 121.5          | 124            | 243
+cw13_dgeev                  | 3         | PASS 12/12     | 11422     | 4              | 3807           | 16
+cw15_lagrange_interpolation | 12        | PASS 10/10     | 191       | 5              | 15.92          | 15
+cw16_least_square_linear    | 48        | PASS           | 244       | 3              | 15.25          | 6
+cw17_solve3                 | 6         | PASS 7/7       | 285       | 6              | 47.5           | 24
+cw18_warpAffine             | 16        | PASS 80/80     | 256       | 4              | 16             | 48
+cw21_L2Distance             | 32        | PASS 7/7       | 176       | 1              | 5.5            | 2
+cw24_BatchNorm              | 130       | PASS 130/130   | 1249      | 1              | 9.61           | 4
+cw31_kalman_filter          | 8         | PASS 124/124   | 438       | 22             | 54.75          | 44
+cw32_Huffman_encode         | 18        | PASS 56/56     | 6542      | 363.44         | 363.44         | 726.89
+cw33_Huffman_decode         | 9         | PASS           | 338       | 24             | 37.56          | 48
+cw34_packet_proc            | 5         | PASS 6/6       | 370       | 8              | 74             | 24
+cw38_gaussian_elim          | 10        | PASS 10/10     | 380       | 6              | 38             | 24
+aih07_cumsum                | 64        | PASS 64/64     | 252       | 1              | 3.94           | 2
+aih08_rmsnorm               | 256       | PASS 256/256   | 1325      | 4.18           | 5.18           | 12.53
+aih09_rewards               | 64        | PASS 128/128   | 451,1157  | 1              | 7.05,18.08     | 3,6
+aih13_gather                | 1024      | PASS 1024/1024 | 1211      | 1.12           | 1.18           | 2.24
+aih14_index_add             | 256       | PASS 256/256   | 971       | 3.53           | 3.79           | 7.06
+aih15_gemv                  | 256       | PASS 16/16     | 479       | 1.27           | 1.87           | 2.54
+aih18_safety_softmax        | 128       | PASS           | 798       | 6.23           | 6.23           | 12.47
+aih19_online_softmax        | 64        | PASS           | 584       | 9.12           | 9.12           | 18.25
+aih20_topk                  | 256       | PASS 256/256   | 2828      | 9.67           | 11.05          | 38.69
+aih24_bp                    | 16384     | PASS 1024/1024 | 2497      | 0.07           | 0.15           | 0.79
+coremark_M2                 | 25        | PASS 25/25     | 55        | 1              | 2.2            | 2
+coremark_M3                 | 4         | PASS 4/4       | 49        | 5              | 12.25          | 15
+coremark_full               | 342       | PASS           | 1168      | 3.42           | 3.42           | 10.25
+
+total 29  pass 29  fail 0  skip 0  blocked 0  logdir run/log/20261211-163310

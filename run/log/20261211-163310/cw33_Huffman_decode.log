@@ -1,0 +1,25 @@
+logdir run/log/single/cw33_Huffman_decode/20261211-172659
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw33_Huffman_decode
+
+@ 2. compiling sw 
+cp ./app/cw33_Huffman_decode/cw33_Huffman_decode.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+./app/cw33_Huffman_decode/cw33_Huffman_decode_check.py
+
+run time: 2-sw compile: 0.3s  ; 3-hw compile: 0.3s  ; 4-run hw sim: 10.7s  ; 5-check result: 0.6s  total: 15.4s
+check result: PASS
+
+cw33_Huffman_decode | 9         | PASS     | 338       | 24             | 37.56          | 48

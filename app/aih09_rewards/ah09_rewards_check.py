@@ -4,6 +4,7 @@
 所有有效输出均参与 bitmatch；标准 C 单独给出误差，不以容差放宽 bitmatch。
 
 修订 2026-11-30，Codex：性能段输出本实现的 fp32 主精度。
+修订 2026-12-10：UPT0 使用七路归约参考，UPT1 继续使用顺序参考。
 修订 2026-11-06：Heavy/UPT0与Medm/UPT1分别完整检查；限64项配对写回及连续输出。
 修订 2026-11-05：模型默认目录迁至 app/c_model，保留参数和环境变量覆盖。
 修订 2026-11-02：接入 run_all.py，模型目录默认取环境配置或工作区 c_model。
@@ -22,24 +23,23 @@ import ctypes as ct
 import datetime as dt
 import importlib.util
 import json
+import math
 import os
 from pathlib import Path
-try:
-    from release_bitmatch import checker_report_path
-except ImportError:
-    checker_report_path = lambda p: p
 import random
 import re
 import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 
 ROOT = next(p for p in Path(__file__).resolve().parents if (p / "run_all.py").is_file())
 SOURCES = ["alu_int.c", "alu_rtl_fp.c", "alu_ieee.c", "alu_sfu.c"]
 CASE = "ah09_rewards"
-WRITEBACK_PROFILE = "udm_dual_write_only_v3"
-IMPLEMENTATIONS = (
+WRITEBACK_PROFILE = "udm_dual_parallel_upt0"
+LEGACY_PROFILE = "udm_dual_write_only_v3"
+LEGACY_IMPLEMENTATIONS = (
     {"label": "Heavy / UPT0", "prefix": "", "upu_count": 4, "heavy_count": 3, "medm_count": 1,
      "cores": "3 Heavy + 1 Medm，统计核分时复用，包含读写地址核",
      "address_di": 9, "data_di": 5, "reads": ((0, 0, 1), (8, 1, 2)),
@@ -48,6 +48,13 @@ IMPLEMENTATIONS = (
      "cores": "3 Medm，包含统计、标量和读写地址计算",
      "address_di": 12, "data_di": 11, "reads": ((8, 0, 3),),
      "internal_counts": ((9, 128), (10, 65), (13, 1))},
+)
+IMPLEMENTATIONS = (
+    {"label": "Heavy + Medm / UPT0", "prefix": "", "upu_count": 2,
+     "heavy_count": 1, "medm_count": 1, "cores": "Heavy 负责读写地址，Medm 负责计算",
+     "address_di": 1, "data_di": 9, "reads": ((0, 0, 3),),
+     "internal_counts": ((20, 192),), "parallel": True},
+    LEGACY_IMPLEMENTATIONS[1],
 )
 
 
@@ -169,8 +176,13 @@ def command(argv: list[str], cwd: Path, log: Path) -> None:
 
 def inputs(n: int, distribution: str, seed: int) -> tuple[list[int], list[int]]:
     if distribution == "regular":
-        a = [u32((i % 17 - 8) * 0.25) for i in range(n)]
+        a = [u32((i % 17 - 8) * 0.125) for i in range(n)]
         b = [u32((i % 11 - 5) * 0.125) for i in range(n)]
+    elif distribution in {"zero", "constant", "offset"}:
+        value = 0.0 if distribution == "zero" else 3.5
+        a = [u32(1000.0 + (i % 17 - 8) * 0.125 if distribution == "offset" else value)
+             for i in range(n)]
+        b = a
     else:
         rng = random.Random(seed)
         a = [u32(rng.uniform(-8, 8)) for _ in range(n)]
@@ -198,6 +210,11 @@ def reference(model: Path, work: Path, a: list[int], b: list[int],
     model_fn.restype = None
     model_fn(aa, yy, n, u32(1e-8))
     expected = list(yy)
+    parallel_model = lib.rewards_fp32_cmodel_parallel
+    parallel_model.argtypes = model_fn.argtypes
+    parallel_model.restype = None
+    parallel_model(aa, yy, n, u32(1e-8))
+    write_hex(work / "run/out/cmodel_parallel.hex", list(yy))
     standard_fn = lib.rewards_fp32
     floats = ct.c_float * len(a)
     fa, fb = floats(*map(f32, a)), floats(*map(f32, b))
@@ -219,7 +236,8 @@ def simulate(work: Path, n: int, simulator: str, define_hw: list[str]) -> Path:
     sys.modules[spec.name] = mod
     spec.loader.exec_module(mod)
     # 用公共入口的宏打包和镜像命名规则，按显式参数选择相应模型。
-    hw_args = ["-case", CASE, "-simulator", simulator]
+    case_define = f"{CASE}_fp32"
+    hw_args = ["-case", case_define, "-simulator", simulator]
     for name in define_hw:
         hw_args.extend(["-defineHW", name])
     args = mod.parse_args(hw_args)
@@ -244,11 +262,23 @@ def simulate(work: Path, n: int, simulator: str, define_hw: list[str]) -> Path:
             path.write_text("0\n" * mod.HEX_DEPTH, encoding="utf-8")
     # 使用交付源码的已登记公共装配顶层；独立目录隔离运行产物。
     binary = work / "uasm.vvp"
-    command(["/usr/bin/iverilog", "-g2012", "-I", str(ROOT), f"-D{CASE}",
+    command(["/usr/bin/iverilog", "-g2012", "-I", str(ROOT), f"-D{case_define}",
              "-DAIHOT_EXTERNAL_INPUTS", "-s", "UASM_run", "-o", str(binary),
              str(ROOT / "sw/design/uasm/UASM_run.v")], work, work / "assemble-build.log")
     command(["/usr/bin/vvp", str(binary)], work, work / "assemble.log")
-    command(sim_command, work, work / "simulation.log")
+    if "WAVE_VCD_DISABLE" in args.define_hw:
+        with tempfile.TemporaryDirectory(prefix="codex_ah09_") as tmp:
+            sim_work = Path(tmp)
+            (sim_work / "run").mkdir()
+            (sim_work / "run/in").symlink_to(in_dir, target_is_directory=True)
+            out_dir = sim_work / "run/out"
+            out_dir.mkdir()
+            command(sim_command, sim_work, work / "simulation.log")
+            for path in out_dir.iterdir():
+                if "dsw_" in path.name or path.name.endswith("uctl_inst.log"):
+                    shutil.copy2(path, work / "run/out" / path.name)
+    else:
+        command(sim_command, work, work / "simulation.log")
     return sim_binary
 
 
@@ -279,7 +309,7 @@ def validate_simulation(path: Path) -> None:
 
 
 def read_inputs(work: Path) -> list[int]:
-    if read_hex(work / "run/out/ah09_parameters.txt") != [64, 0, 0]:
+    if read_hex(work / "run/out/ah09_parameters.txt") not in ([64, 0, 0], [64, 0, 1]):
         raise ValueError("装配参数不符，需要64项、两套本地bank0输入")
     images = [read_hex(work / f"run/in/{p}udm_mb0_init.hex") for p in ("", "upt1_")]
     if any(len(words) != 1024 for words in images) or images[0][:64] != images[1][:64]:
@@ -307,7 +337,7 @@ def public_run(model: Path) -> tuple[Path, dict, list[int], list[int]]:
     shutil.copytree(public_root / "run/in", work / "run/in")
     (work / "run/out").mkdir()
     # 保存本例实际检查的完整观察窗，不复制其他核的无关日志和波形。
-    names = {"ah09_parameters.txt"}
+    names = {"ah09_parameters.txt", "dsw_do48.log", "dsw_do49.log"}
     for impl in IMPLEMENTATIONS:
         p = impl["prefix"]
         names.add(f"{p}uctl_inst.log")
@@ -316,8 +346,8 @@ def public_run(model: Path) -> tuple[Path, dict, list[int], list[int]]:
                    *(row[0] for row in impl["internal_counts"])}:
             names.add(f"{p}dsw_di{di}.log")
     for name in names:
-        if (public_root / "run/out" / name).is_file(): shutil.copy2(public_root / "run/out" / name, work / "run/out" / name)
-    if (log).is_file(): shutil.copy2(log, work / "simulation.log")
+        shutil.copy2(public_root / "run/out" / name, work / "run/out" / name)
+    shutil.copy2(log, work / "simulation.log")
     archive_sources(work)
     a = read_inputs(work)
     write_hex(work / "run/in/a.hex", a)
@@ -331,7 +361,7 @@ def public_run(model: Path) -> tuple[Path, dict, list[int], list[int]]:
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
         failure = f"Run: {work}\nRESULT: FAIL before output comparison\n{error}\n"
         (work / "bitmatch.txt").write_text(failure, encoding="utf-8")
-        checker_report_path(Path(__file__).with_name("bitmatch.txt")).write_text(failure, encoding="utf-8")
+        Path(__file__).with_name("bitmatch.txt").write_text(failure, encoding="utf-8")
         raise
     print(f"case artifacts : {work}")
     return work, info, expected, standard
@@ -353,6 +383,18 @@ def inspect_reads(work: Path, impl: dict) -> list[str]:
         actual = beats(work / f"run/out/{p}dsw_di{di}.log")
         if len(actual) != count:
             errors.append(f"DI{di}阶段流数量不符：应{count}项，实际{len(actual)}项")
+    if impl.get("parallel"):
+        scores = read_hex(work / "run/in/udm_mb0_init.hex")[:64]
+        requests = beats(work / "run/out/dsw_di0.log")
+        returns = beats(work / "run/out/dsw_di20.log")
+        if returns != [(t + 2, value) for (t, _), value in zip(requests, scores * 3)]:
+            errors.append("UPT0 的真实 MB0 返回数据或相位不符")
+        for source, dest in ((1, 48), (9, 49)):
+            if beats(work / f"run/out/dsw_di{source}.log") != beats(work / f"run/out/dsw_do{dest}.log"):
+                errors.append(f"DI{source} 与写口 DO{dest} 的实际事务不一致")
+        for port in range(16):
+            if port != 8 and (route >> (6*(24+3*port))) & 63:
+                errors.append(f"额外 UDM 写地址端口 {port} 被启用")
     return errors
 
 
@@ -369,6 +411,12 @@ def check_implementation(work: Path, impl: dict, expected: list[int], standard: 
     if len(actual) == 64 and any(gap != 1 for gap in gaps):
         errors.append("最终64项业务写流必须逐项间隔1拍")
     mismatches = [(i, e, value) for i, (e, (_, value)) in enumerate(zip(target, actual)) if e != value]
+    error_vs_c = [abs(f32(value) - f32(s)) for (_, value), s in zip(actual, standard)]
+    if impl.get("parallel") and any(
+        not math.isclose(f32(value), f32(s), rel_tol=2e-5, abs_tol=5e-5)
+        for (_, value), s in zip(actual, standard)
+    ):
+        errors.append("UPT0 相对独立标准 C 的数值误差超出验收范围")
     uctl_log = work / f"run/out/{impl['prefix']}uctl_inst.log"
     rows = [line.split() for line in uctl_log.read_text(encoding="utf-8").splitlines()
             if line.strip() and not line.lstrip().startswith("#")]
@@ -379,6 +427,7 @@ def check_implementation(work: Path, impl: dict, expected: list[int], standard: 
     end = wb["write_last_cycle"] if passed else None
     delay = end-start if start is not None and end is not None else None
     return {"label": impl["label"], "prefix": impl["prefix"], "upu_count": impl["upu_count"],
+            "heavy_count": impl["heavy_count"], "medm_count": impl["medm_count"],
             "cores": impl["cores"], "expected": 64, "actual": len(actual),
             "bit_match": min(64,len(actual))-len(mismatches), "bit_mismatch": len(mismatches),
             "extra_beats": wb["extra_beats"], "missing_beats": wb["missing_beats"],
@@ -387,11 +436,13 @@ def check_implementation(work: Path, impl: dict, expected: list[int], standard: 
             "output_intervals": sorted(set(gaps)), "e2e_start": start, "e2e_end": end,
             "e2e_delay": delay, "e2e_throughput": delay/64 if delay is not None else None,
             "upu_standard_bit_differences": sum(v != s for (_,v),s in zip(actual,standard)),
+            "max_abs_error_vs_standard": max(error_vs_c, default=0),
+            "max_ulp_vs_standard": max((ulp_distance(value, s) for (_, value), s in zip(actual, standard)), default=0),
             "pass": passed}, actual
 
 
 def print_report(result: dict, work: Path, *, show_perf: bool = True) -> None:
-    print(f"{CASE}：FP32 GRPO Rewards，单组64项；Heavy/UPT0与Medm/UPT1独立完整计算")
+    print(f"{CASE}：FP32 GRPO Rewards，单组64项；UPT0 与 UPT1 独立完整计算")
     print(f"root           : {work}")
     print(f"reference      : {result['reference']}")
     print("写入端点       : 本UPT实际UDM写路由 + MWA/MWD有效/就绪同拍接受")
@@ -408,9 +459,11 @@ def print_report(result: dict, work: Path, *, show_perf: bool = True) -> None:
         for i, exp, got in impl["mismatches"][:8]:
             print(f"  [{i}] exp=0x{exp:08x} got=0x{got:08x}")
         print(f"UPU vs C bits  : {impl['upu_standard_bit_differences']} differences")
+        print(f"max abs error  : {impl['max_abs_error_vs_standard']:.9g} (UPU vs standard C)")
+        print(f"max ULP error  : {impl['max_ulp_vs_standard']} (UPU vs standard C)")
         if show_perf:
-            heavy_n = impl.get("heavy_count", 3 if impl["label"].startswith("Heavy") else 0)
-            medm_n = impl.get("medm_count", 1 if impl["label"].startswith("Heavy") else 3)
+            heavy_n = impl["heavy_count"]
+            medm_n = impl["medm_count"]
             alu_n = heavy_n + 2 * medm_n
             print(f"\n=== PERFORMANCE ({impl['label']}) ===")
             print("dtype          : fp32")
@@ -427,7 +480,9 @@ def print_report(result: dict, work: Path, *, show_perf: bool = True) -> None:
             print(f"e2e end        : cyc={end} (最后业务写事务接受)" if end is not None else "e2e end        : N/A")
             print(f"e2e delay      : {delay} cycles" if delay is not None else "e2e delay      : N/A")
             print(f"e2e throughput : {tp:.4g} cyc/input" if tp is not None else "e2e throughput : N/A")
-        print(f"CHANNEL_RESULT : {'PASS' if impl['pass'] else 'FAIL'}")
+            if tp is not None:
+                print(f"per-alu e2e    : {tp * alu_n:.4g} alu*cyc/input")
+        print(f"STATUS         : {'PASS' if impl['pass'] else 'FAIL'}")
     print("\n=== NUMERICAL (cmodel / standard C) ===")
     print(f"model vs C bits: {result['standard_bit_differences']} differences")
     print(f"max abs error  : {result['max_abs_error_vs_standard']:.9g}")
@@ -437,21 +492,25 @@ def print_report(result: dict, work: Path, *, show_perf: bool = True) -> None:
     print(f"RESULT        : {'PASS' if result['pass'] else 'FAIL'}")
 
 
-def write_bitmatch_txt(work: Path, info: dict, result: dict, expected: list[int],
+def ulp_distance(a: int, b: int) -> int:
+    if (a & 0x7fffffff) == (b & 0x7fffffff) == 0:
+        return 0
+    oa = (~a & 0xffffffff) if a >> 31 else (a | 0x80000000)
+    ob = (~b & 0xffffffff) if b >> 31 else (b | 0x80000000)
+    return abs(oa - ob)
+
+
+def write_bitmatch_txt(work: Path, info: dict, result: dict, references: list[list[int]],
                        standard: list[int], actuals: list[list[tuple[int,int]]], summary: str) -> None:
     def ulp(a: int | None, b: int | None) -> str:
         if a is None or b is None or (a & 0x7fffffff)>0x7f800000 or (b & 0x7fffffff)>0x7f800000:
             return "NA"
-        if (a & 0x7fffffff)==0 and (b & 0x7fffffff)==0:
-            return "0"
-        oa=(~a & 0xffffffff) if a>>31 else (a | 0x80000000)
-        ob=(~b & 0xffffffff) if b>>31 else (b | 0x80000000)
-        return str(abs(oa-ob))
+        return str(ulp_distance(a, b))
 
     rows=[summary.rstrip(), "", "CONFIGURATION", json.dumps(info,indent=2,ensure_ascii=False),
           "", "DETAIL (all valid business write beats; binary32 words)",
           "implementation\tindex\tcycle\tmodel_hex\tupu_hex\tstandard_hex\ttarget_match\tmodel_value\tupu_value\tstandard_value\tabs_model_C\tabs_UPU_C\tULP_model_C\tULP_UPU_C"]
-    for impl, actual in zip(result["implementations"],actuals):
+    for impl, actual, expected in zip(result["implementations"], actuals, references):
         for i in range(max(len(expected),len(actual))):
             model=expected[i] if i<len(expected) else None
             std=standard[i] if i<len(standard) else None
@@ -466,7 +525,7 @@ def write_bitmatch_txt(work: Path, info: dict, result: dict, expected: list[int]
                                    error(model,std),error(got,std),ulp(model,std),ulp(got,std)]))
     text="\n".join(rows)+"\n"
     (work/"bitmatch.txt").write_text(text,encoding="utf-8")
-    checker_report_path(Path(__file__).with_name("bitmatch.txt")).write_text(text,encoding="utf-8")
+    Path(__file__).with_name("bitmatch.txt").write_text(text,encoding="utf-8")
 
 
 def main() -> int:
@@ -478,7 +537,7 @@ def main() -> int:
                     default=os.environ.get("U2CHIP_CMODEL_ROOT") or ROOT/"app/c_model")
     ap.add_argument("-simulator","--simulator",choices=["iverilog","verilator"],default="iverilog")
     ap.add_argument("-defineHW",dest="define_hw",action="append",default=[])
-    ap.add_argument("--distribution",choices=["regular","random"],default="regular")
+    ap.add_argument("--distribution",choices=["regular","random","zero","constant","offset"],default="regular")
     ap.add_argument("--seed",type=int,default=20261102)
     ap.add_argument("--n",type=int,default=64)
     ap.add_argument("--reference",choices=["cmodel","standard"],default="cmodel")
@@ -509,14 +568,14 @@ def main() -> int:
         except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired) as error:
             failure=f"Run: {work}\nRESULT: FAIL before output comparison\n{error}\n"
             (work/"bitmatch.txt").write_text(failure,encoding="utf-8")
-            checker_report_path(Path(__file__).with_name("bitmatch.txt")).write_text(failure,encoding="utf-8")
+            Path(__file__).with_name("bitmatch.txt").write_text(failure,encoding="utf-8")
             (work/"inputs.json").write_text(json.dumps(info,indent=2,ensure_ascii=False)+"\n",encoding="utf-8")
             raise
         (work/"inputs.json").write_text(json.dumps(info,indent=2,ensure_ascii=False)+"\n",encoding="utf-8")
     elif args.root or args.run_dir:
         work=(args.run_dir or Path(args.root)).resolve()
         info=json.loads((work/"inputs.json").read_text(encoding="utf-8"))
-        if info.get("case")!=CASE or info.get("writeback_profile")!=WRITEBACK_PROFILE:
+        if info.get("case")!=CASE or info.get("writeback_profile") not in (WRITEBACK_PROFILE, LEGACY_PROFILE):
             raise ValueError("历史输出/部署口径不同，请使用对应归档检查器")
         read_inputs(work)
         expected=read_hex(work/"run/out/cmodel.hex");standard=read_hex(work/"run/out/standard.hex")
@@ -524,18 +583,29 @@ def main() -> int:
     else:
         work,info,expected,standard=public_run(model)
     if len(expected)!=64 or len(standard)!=64:raise ValueError("独立参考必须各64项")
-    checked=[check_implementation(work,impl,expected,standard,args.reference) for impl in IMPLEMENTATIONS]
+    profile = info["writeback_profile"]
+    if profile == WRITEBACK_PROFILE:
+        if read_hex(work / "run/out/ah09_parameters.txt") != [64, 0, 1]:
+            raise ValueError("当前运行没有装载 UPT0 七路归约版本")
+        impls = IMPLEMENTATIONS
+        references = [read_hex(work / "run/out/cmodel_parallel.hex"), expected]
+    else:
+        impls = LEGACY_IMPLEMENTATIONS
+        references = [expected, expected]
+    if any(len(words) != 64 for words in references):
+        raise ValueError("设备参考必须是64项")
+    checked=[check_implementation(work,impl,ref,standard,args.reference) for impl,ref in zip(impls,references)]
     implementations=[x[0] for x in checked];actuals=[x[1] for x in checked]
-    result={"case":CASE,"writeback_profile":WRITEBACK_PROFILE,"reference":args.reference,
+    result={"case":CASE,"writeback_profile":profile,"reference":args.reference,
             "implementations":implementations,"pass":all(x["pass"] for x in implementations),
-            "standard_bit_differences":sum(m!=s for m,s in zip(expected,standard)),
-            "max_abs_error_vs_standard":max(abs(f32(m)-f32(s)) for m,s in zip(expected,standard))}
+            "standard_bit_differences":sum(m!=s for ref in references for m,s in zip(ref,standard)),
+            "max_abs_error_vs_standard":max(abs(f32(m)-f32(s)) for ref in references for m,s in zip(ref,standard))}
     for key in ("bit_match","bit_mismatch","extra_beats","missing_beats"):
         result[key]=sum(x[key] for x in implementations)
     report=io.StringIO()
     with redirect_stdout(report):print_report(result,work,show_perf=not args.no_perf)
     print(report.getvalue(),end="")
-    write_bitmatch_txt(work,info,result,expected,standard,actuals,report.getvalue())
+    write_bitmatch_txt(work,info,result,references,standard,actuals,report.getvalue())
     (work/"result.json").write_text(json.dumps(result,indent=2,allow_nan=False)+"\n",encoding="utf-8")
     return 0 if result["pass"] else 1
 

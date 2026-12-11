@@ -1,0 +1,25 @@
+logdir run/log/single/cw17_solve3/20261211-172421
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw17_solve3
+
+@ 2. compiling sw 
+cp ./app/cw17_solve3/cw17_solve3.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+./app/cw17_solve3/cw17_solve3_check.py
+
+run time: 2-sw compile: 0.3s  ; 3-hw compile: 0.2s  ; 4-run hw sim: 21.5s  ; 5-check result: 0.8s  total: 26.1s
+check result: PASS
+
+cw17_solve3 | 6         | PASS 7/7 | 285       | 6              | 47.5           | 24

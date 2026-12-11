@@ -25,7 +25,7 @@ archive dsw logs x182; checker reads those same bytes
 ensure_uasm_side: no side files in this release for aih34_mla_decode
 ./app/aih34_mla_decode/ah34_mla_decode_check.py
 CHECK: ah34_mla_decode_fp32
-root           : <rls_upc>
+root           : /home/daxiang/project/gitlab/rls_upc_20261209
 shape          : B=4, KV_max=32, kv_len=31, 有效槽/请求=32
 reference      : 部署参考逐位核对 Y 与新增 KV，标准 FP32 C 统计最大绝对误差
 标准 FP32 C 对照，Y 256 字，最大绝对误差 0.00657413993

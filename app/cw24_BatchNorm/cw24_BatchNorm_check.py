@@ -413,6 +413,21 @@ def verify(args):
     )
     if write_count and max_gap == 1:
         print('alu_II=4 ALU·cycles/result (2 Heavy + 1 Medm)')
+    print('=== PERFORMANCE (UPT0) ===')
+    print('dtype          : fp32')
+    print('core           : Mixed/UPT0')
+    print('alu count      : 4 (2 Heavy + 1 Medm)')
+    print(f'input num      : {write_count}')
+    if max_gap:
+        print(f'net throughput : {max_gap} cyc/result')
+        print(f'per-alu ii     : {4 * max_gap} alu*cyc/result')
+    if batch is not None:
+        print(f'e2e delay      : {batch} cycles')
+        if write_count:
+            print(f'e2e throughput : {batch / write_count:.6g} cyc/input')
+    print('=== SUMMARY ===')
+    print(f'bit_match      : {write_count}')
+    print('bit_mismatch   : 0')
     print('RESULT          : PASS')
 
 

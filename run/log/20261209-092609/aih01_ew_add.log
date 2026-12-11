@@ -25,9 +25,9 @@ archive dsw logs x182; checker reads those same bytes
 cp uasm_ref ah01_parameters.txt
 cp ./app/aih01_ew_add/ref_out.hex ./run/out/ref_out.hex
 ./app/aih01_ew_add/ah01_ew_add_check.py
-case artifacts : <rls_upc>/run/compiler-ai/aihot/ah01_ew_add/20261209-093253-219903
+case artifacts : /home/daxiang/project/gitlab/rls_upc_20261209/run/compiler-ai/aihot/ah01_ew_add/20261209-093253-219903
 ah01_ew_add：FP32 加法，Heavy/Medm/Full 三套完整 UDM 写回
-root           : <rls_upc>/run/compiler-ai/aihot/ah01_ew_add/20261209-093253-219903
+root           : /home/daxiang/project/gitlab/rls_upc_20261209/run/compiler-ai/aihot/ah01_ew_add/20261209-093253-219903
 运行方式       : 检查公共流程的本次装配与仿真产物
 reference      : cmodel；标准 C 误差单独报告
 

@@ -1,0 +1,27 @@
+logdir run/log/single/aih18_safety_softmax/20261211-173152
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih18_safety_softmax
+
+@ 2. compiling sw 
+cp ./app/aih18_safety_softmax/aih18_safety_softmax.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp uasm_ref ah18_safety_softmax_layout.txt
+cp ./app/aih18_safety_softmax/ref_out.hex ./run/out/ref_out.hex
+./app/aih18_safety_softmax/ah18_safety_softmax_check.py
+
+run time: 2-sw compile: 0.3s  ; 3-hw compile: 0.2s  ; 4-run hw sim: 13.5s  ; 5-check result: 2.3s  total: 20.9s
+check result: PASS
+
+aih18_safety_softmax | 128       | PASS     | 798       | 6.23           | 6.23           | 12.47

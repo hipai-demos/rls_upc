@@ -29,7 +29,7 @@ cp ./app/aih32_kv_page/ref_out.hex ./run/out/ref_out.hex
 ./app/aih32_kv_page/ah32_kv_page_check.py
 =================================== 
 case: aih32_kv_page
-root: <rls_upc>
+root: /home/daxiang/project/gitlab/rls_upc_20261209
 POPC / 16 beats: dsw_di1.log vs ref_di1.hex: 16/16 matched, 16 observed
 PRMT / 16 beats: dsw_di9.log vs ref_di9.hex: 16/16 matched, 16 observed
 === SUMMARY ===
@@ -44,7 +44,7 @@ RESULT        : PASS
 =================================== 
 === PERFORMANCE (POPC / 16 beats) ===
 alu count      : 1 (1 Heavy + 0 Medm; 1 UPU cores)
-log            : <rls_upc>/run/out/dsw_di1.log (16 events)
+log            : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/dsw_di1.log (16 events)
 input num      : 16
 net throughput : 9 cyc/result
 per-alu ii     : 9 alu*cyc/result
@@ -55,7 +55,7 @@ e2e throughput : 9.562 cyc/input
 
 === PERFORMANCE (PRMT / 16 beats) ===
 alu count      : 2 (0 Heavy + 1 Medm; 1 UPU cores)
-log            : <rls_upc>/run/out/dsw_di9.log (16 events)
+log            : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/dsw_di9.log (16 events)
 input num      : 16
 net throughput : 3 cyc/result
 per-alu ii     : 6 alu*cyc/result

@@ -25,9 +25,9 @@ archive dsw logs x182; checker reads those same bytes
 cp uasm_ref formal_budget.json
 cp ./app/aih33_mha_decode/ref_out.hex ./run/out/ref_out.hex
 ./app/aih33_mha_decode/ah33_mha_decode_check.py
-RUN_DIR: <rls_upc>/run/compiler-ai/aihot/aih33_mha_decode/20261209-093944-025388-public-regular
+RUN_DIR: /home/daxiang/project/gitlab/run/compiler-ai/aihot/aih33_mha_decode/20261209-093944-025388-public-regular
 ah33_mha_decode：冻结整数MHA Decode，单UPT业务回归
-root           : <rls_upc>/run/compiler-ai/aihot/aih33_mha_decode/20261209-093944-025388-public-regular
+root           : /home/daxiang/project/gitlab/run/compiler-ai/aihot/aih33_mha_decode/20261209-093944-025388-public-regular
 运行方式       : 公共.vrl产物的业务回归检查，不另起仿真
 reference      : 独立整数C；最终y和KV缓存结果、地址/数量/写回配对
 调试诊断       : 未观测35项、已观测失败0项；保留报告明细，不作为回归门槛

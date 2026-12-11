@@ -1,0 +1,25 @@
+logdir run/log/single/cw34_packet_proc/20261211-172725
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw34_packet_proc
+
+@ 2. compiling sw 
+cp ./app/cw34_packet_proc/cw34_packet_proc.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+./app/cw34_packet_proc/cw34_packet_proc_check.py
+
+run time: 2-sw compile: 0.3s  ; 3-hw compile: 0.2s  ; 4-run hw sim: 12.8s  ; 5-check result: 0.6s  total: 17.2s
+check result: PASS
+
+cw34_packet_proc | 5         | PASS 6/6 | 370       | 8              | 74             | 24

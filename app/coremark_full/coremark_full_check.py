@@ -511,7 +511,16 @@ def main() -> int:
         print("e2e delay      : N/A")
     else:
         e2e_delay = (last + 2) - uctl_start
+        total_out = 81 + 81 + 9 + 81 + 81 + be_n
+        print("=== PERFORMANCE (UPT0) ===")
+        print("dtype          : int32")
+        print("core           : Heavy/UPT0")
+        print("alu count      : 3")
+        print(f"input num      : {total_out}")
+        print(f"net throughput : {e2e_delay / total_out:.4g} cyc/result")
+        print(f"per-alu ii     : {3 * e2e_delay / total_out:.4g} alu*cyc/result")
         print(f"e2e delay      : {e2e_delay} cycles")
+        print(f"e2e throughput : {e2e_delay / total_out:.4g} cyc/input")
         print(f"e2e start      : cyc={uctl_start}")
         print(f"e2e end        : cyc={last + 2}")
     for name in ("add", "mul", "vect"):

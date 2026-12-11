@@ -28,14 +28,14 @@ cp ./app/aih25_flash_attn/ref_out.hex ./run/out/ref_out.hex
 ./app/aih25_flash_attn/ah25_flash_attn_check.py
 =================================== 
 ah25_flash_attn A-grade bitmatch check
-root: <rls_upc>
-v: <rls_upc>/app/aihot_fp32/ah25_flash_attn/ah25_flash_attn.v
-release: no .v in this package, skip stub gate (<rls_upc>/app/aihot_fp32/ah25_flash_attn/ah25_flash_attn.v)
+root: /home/daxiang/project/gitlab/rls_upc_20261209
+v: /home/daxiang/project/gitlab/rls_upc_20261209/app/aihot_fp32/ah25_flash_attn/ah25_flash_attn.v
+release: no .v in this package, skip stub gate (/home/daxiang/project/gitlab/rls_upc_20261209/app/aihot_fp32/ah25_flash_attn/ah25_flash_attn.v)
 C expect=[66304, 132096, 200704, 270336]
 
 === C vs dsw_di1.log (ah25_flash_attn) ===
 expect C : [66304, 132096, 200704, 270336] (4 words)
-log      : <rls_upc>/run/out/dsw_di1.log (4 vld=1 beats)
+log      : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/dsw_di1.log (4 vld=1 beats)
 bit_match    : 4
 bit_mismatch : 0
 subcheck: PASS
@@ -50,7 +50,7 @@ RESULT        : PASS
 === PERFORMANCE (dsw_di1.log / expect) ===
 dtype          : int32
 alu count      : 1 (1 Heavy + 0 Medm; 1 UPU cores)
-log            : <rls_upc>/run/out/dsw_di1.log (4 events)
+log            : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/dsw_di1.log (4 events)
 input num      : 4
 net throughput : 33 cyc/result
 per-alu ii     : 33 alu*cyc/result

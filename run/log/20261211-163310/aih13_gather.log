@@ -1,0 +1,26 @@
+logdir run/log/single/aih13_gather/20261211-173015
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih13_gather
+
+@ 2. compiling sw 
+cp ./app/aih13_gather/aih13_gather.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp uasm_ref ah13_parameters.txt
+./app/aih13_gather/ah13_gather_check.py
+
+run time: 2-sw compile: 0.3s  ; 3-hw compile: 0.2s  ; 4-run hw sim: 8.7s  ; 5-check result: 13.2s  total: 25.9s
+check result: PASS
+
+aih13_gather | 1024      | PASS 1024/1024 | 1211      | 1.12           | 1.18           | 2.24

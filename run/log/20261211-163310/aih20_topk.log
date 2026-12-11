@@ -1,0 +1,26 @@
+logdir run/log/single/aih20_topk/20261211-173249
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: aih20_topk
+
+@ 2. compiling sw 
+cp ./app/aih20_topk/aih20_topk.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+cp uasm_ref ah20_parameters.txt
+./app/aih20_topk/ah20_topk_check.py
+
+run time: 2-sw compile: 0.3s  ; 3-hw compile: 0.2s  ; 4-run hw sim: 19.7s  ; 5-check result: 3.8s  total: 27.6s
+check result: PASS
+
+aih20_topk | 256       | PASS 256/256 | 2828      | 9.67           | 11.05          | 38.69

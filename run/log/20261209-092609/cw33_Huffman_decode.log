@@ -26,7 +26,7 @@ cp ./app/cw33_Huffman_decode/ref_out.hex ./run/out/ref_out.hex
 ./app/cw33_Huffman_decode/cw33_Huffman_decode_check.py
 =================================== 
 case: cw33_Huffman_decode
-root: <rls_upc>
+root: /home/daxiang/project/gitlab/rls_upc_20261209
 result: dsw_di1.log vs ref_out.hex: 16/16 matched, 16 observed
 === SUMMARY ===
 input num      : 16
@@ -40,7 +40,7 @@ RESULT        : PASS
 =================================== 
 === PERFORMANCE (result) ===
 alu count      : 3 (3 Heavy + 0 Medm; 3 UPU cores)
-log            : <rls_upc>/run/out/dsw_di1.log (16 events)
+log            : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/dsw_di1.log (16 events)
 input num      : 16
 net throughput : 2 cyc/result
 per-alu ii     : 6 alu*cyc/result

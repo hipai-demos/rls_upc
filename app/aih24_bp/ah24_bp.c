@@ -45,9 +45,10 @@ void bp_fp32(const float* X, const float* W, const float* dY, float* dX, float* 
 /* 修订 2026-11-02：统一FP32入口；main只准备数据并调用。 */
 /* 修订 2026-11-03：按用户要求，默认规模改为M=K=N=16。 */
 /* 修订 2026-11-05：按用户确认缩小默认测试规模，算子计算顺序保持。 */
+/* 修订 2026-12-10：按用户要求，默认正式规模调整为 M=16, K=32, N=16，算子计算顺序保持。 */
 #ifndef AIHOT_NO_MAIN
 int main(void) {
-  const int m = 8, k = 16, n = 8;
+  const int m = 16, k = 32, n = 16;
   float x[m * k], w[k * n], dy[m * n], dx[m * k], dw[k * n];
   for (int i = 0; i < m * k; ++i) {
     x[i] = (float)(i % 17 - 8) * 0.125f;

@@ -24,7 +24,7 @@ archive dsw logs x182; checker reads those same bytes
 @ 5. checking result 
 cp ./app/l1_branch1_0/ref_out.hex ./run/out/ref_out.hex
 ./app/l1_branch1_0/l1_branch1_0_check.py
-release: no .v in this package, skip stub gate (<rls_upc>/app/l1/3_branch1_0/l1_branch1_0.v)
+release: no .v in this package, skip stub gate (/home/daxiang/project/gitlab/rls_upc_20261209/app/l1/3_branch1_0/l1_branch1_0.v)
 ═══════════════════════════════════════════════════════════════
 PORT MAPPING
 ═══════════════════════════════════════════════════════════════
@@ -65,9 +65,9 @@ source : dsw_di1
 ════════════════════════════════════════════════
 Primary stream: PASS
 ════════════════════════════════════════════════
-[REPORT] -> <rls_upc>/run/out/check_report.md
+[REPORT] -> /home/daxiang/project/gitlab/rls_upc_20261209/run/out/check_report.md
 === PERFORMANCE (upu0 di1) ===
-log            : <rls_upc>/app/l1_branch1_0/../../run/out/dsw_di1.log (32 vld=1 && rdy=1 beats)
+log            : /home/daxiang/project/gitlab/rls_upc_20261209/app/l1_branch1_0/../../run/out/dsw_di1.log (32 vld=1 && rdy=1 beats)
 input num      : 32 (__in_len)
 net throughput : 6 cyc/result
 e2e start      : cyc=0 (uctl first inst after reset)
@@ -80,7 +80,7 @@ expect n=16 got n=16 match=16
 Medm sidecar: PASS
 === PERFORMANCE (medm dsw_di9 / PRMT) ===
 alu count      : 4 (0 Heavy + 2 Medm; 2 UPU cores)
-log            : <rls_upc>/run/out/dsw_di9.log (16 events)
+log            : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/dsw_di9.log (16 events)
 input num      : 16
 net throughput : 3 cyc/result
 per-alu ii     : 12 alu*cyc/result

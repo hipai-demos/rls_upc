@@ -1,0 +1,26 @@
+logdir run/log/single/cw32_Huffman_encode/20261211-163911
+
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+
+@ 1. running case: cw32_Huffman_encode
+
+@ 2. compiling sw 
+cp ./app/cw32_Huffman_encode/cw32_Huffman_encode.hex ./run/in/prog.hex
+prog.hex: match
+
+@ 3. compiling hw 
+
+@ 4. running sim 
+./hw/upc_rls_nw.vrl
+
+restore run/in hex x1
+archive dsw logs x182; checker reads those same bytes
+@ 5. checking result 
+./app/cw32_Huffman_encode/cw32_Huffman_encode_check.py
+
+run time: 2-sw compile: 0.3s  ; 3-hw compile: 0.3s  ; 4-run hw sim: 41.6s  ; 5-check result: 0.5s  total: 46.2s
+check result: PASS
+
+cw32_Huffman_encode | 18        | PASS 56/56 | 6542      | 363.44         | 363.44         | 726.89
+

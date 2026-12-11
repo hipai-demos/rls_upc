@@ -25,9 +25,9 @@ archive dsw logs x182; checker reads those same bytes
 cp uasm_ref ah09_parameters.txt
 cp ./app/aih09_rewards/ref_out.hex ./run/out/ref_out.hex
 ./app/aih09_rewards/ah09_rewards_check.py
-case artifacts : <rls_upc>/run/compiler-ai/aihot/ah09_rewards/20261209-093335-327411-public
+case artifacts : /home/daxiang/project/gitlab/rls_upc_20261209/run/compiler-ai/aihot/ah09_rewards/20261209-093335-327411-public
 ah09_rewards：FP32 GRPO Rewards，单组64项；Heavy/UPT0与Medm/UPT1独立完整计算
-root           : <rls_upc>/run/compiler-ai/aihot/ah09_rewards/20261209-093335-327411-public
+root           : /home/daxiang/project/gitlab/rls_upc_20261209/run/compiler-ai/aihot/ah09_rewards/20261209-093335-327411-public
 reference      : cmodel
 写入端点       : 本UPT实际UDM写路由 + MWA/MWD有效/就绪同拍接受
 input num含义  : 每套64个原始scores，三遍读取不重复计入工作量

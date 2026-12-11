@@ -28,13 +28,13 @@ cp uasm_ref ref_out0.hex
 cp ./app/l1_dep/ref_out.hex ./run/out/ref_out.hex
 ./app/l1_dep/l1_dep_check.py
 l1_dep：同次运行 Heavy/UPT0 + Medm/UPT1；N=32；种子=00000001/00000001
-root           : <rls_upc>
+root           : /home/daxiang/project/gitlab/rls_upc_20261209
 Heavy / UPT0: bit_match=32, bit_mismatch=0, extra_beats=0, missing_beats=0
 Heavy / UPT0: DI valid/ready=True；WS_SIMEND=219；尾部观察=187 拍
 === PERFORMANCE (Heavy / UPT0) ===
 dtype          : uint32
 alu count      : 1 (1 Heavy + 0 Medm; 1 UPU cores)
-log            : <rls_upc>/run/out/dsw_di0.log (32 vld=1 beats)
+log            : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/dsw_di0.log (32 vld=1 beats)
 input num      : 32
 first / last   : 12 / 43
 net throughput : 1 cyc/result
@@ -48,7 +48,7 @@ Medm / UPT1: DI valid/ready=True；WS_SIMEND=219；尾部观察=189 拍
 === PERFORMANCE (Medm / UPT1) ===
 dtype          : uint32
 alu count      : 2 (0 Heavy + 1 Medm; 1 UPU cores)
-log            : <rls_upc>/run/out/upt1_dsw_di8.log (32 vld=1 beats)
+log            : /home/daxiang/project/gitlab/rls_upc_20261209/run/out/upt1_dsw_di8.log (32 vld=1 beats)
 input num      : 32
 first / last   : 10 / 41
 net throughput : 1 cyc/result
@@ -64,7 +64,7 @@ bit_mismatch  : 0
 extra_beats   : 0
 missing_beats : 0
 RESULT        : PASS
-case artifacts : <rls_upc>/run/compiler-ai/l1/l1_dep/20261209-092646-380408
+case artifacts : /home/daxiang/project/gitlab/rls_upc_20261209/run/compiler-ai/l1/l1_dep/20261209-092646-380408
 
 run time: 2-sw compile: 0.0s  ; 3-hw compile: 0.0s  ; 4-run hw sim: 1.3s  ; 5-check result: 0.2s  total: 1.5s
 check result: PASS

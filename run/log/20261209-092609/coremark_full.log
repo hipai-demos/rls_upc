@@ -25,7 +25,7 @@ archive dsw logs x182; checker reads those same bytes
 ensure_uasm_side: no side files in this release for coremark_full
 cp ./app/coremark_full/ref_out.hex ./run/out/ref_out.hex
 ./app/coremark_full/coremark_full_check.py
-release: no .v in this package, skip stub gate (<rls_upc>/app/benchmark/CoreMark/full/coremark_full.v)
+release: no .v in this package, skip stub gate (/home/daxiang/project/gitlab/rls_upc_20261209/app/benchmark/CoreMark/full/coremark_full.v)
 golden add=81 mul=81 vect=9 gemm=81
 add0 0x0000009c mul0 0x00005d3c
 vect 0xff2299b6 0xff7158fa 0xff63b9e6 0xff561ad2 0xff487bbe 0xff3adcaa 0xff2d3d96 0xff1f9e82 0xff11ff6e
